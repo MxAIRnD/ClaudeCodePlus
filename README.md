@@ -24,9 +24,9 @@ app's own `claude://code/new?folder=` link.
 - **Exit.** Right-click the button and choose "Exit" to remove it until the next sign-in.
 
 ## The context line
-A running session's prompt footer (the row under the prompt box: "Bypass permissions …
-Fable 5.1 · Extra") gets a thin gradient line between the permission-mode chip and the model
-chip: the used part of the context window, sky blue at the window's start through green, lime,
+A running session's prompt footer (the row under the prompt box: "Fable 5.2 · Extra  Bypass
+permissions …") gets a thin gradient line in its free room, from the row's left edge to the
+model chip: the used part of the context window, sky blue at the window's start through green, lime,
 gold and orange to red at its end (so the color at the line's tip reads the level), the rest of
 the window as the same gradient faintly, a white knob at the tip, a faint tick where
 auto-compaction runs, and the percentage and the counts ("37%  370K / 1M") before it. It takes
@@ -48,7 +48,9 @@ Two parts make it:
   is the default; `/ctxbar off` hides the line, in the app and in the overlay; `/ctxbar` prints
   the figures, the session's ids and the file it writes).
 - **The overlay** (`src/Feature.ContextBar`, part of `ClaudeCodePlus.exe --button`) finds the
-  footer's chips through UI Automation, tells which session the app shows from the page's URL
+  footer's row and its chips through UI Automation (the row is the model chip's parent group, so
+  a sidebar button or a transcript button that only sits at the same height does not move the
+  line), tells which session the app shows from the page's URL
   (the session page's UI Automation document has the value
   `https://claude.ai/epitaxy/local_<uuid>`: the same id the mod names its file by), reads that
   session's figures file and draws the line in a click-through, always-on-top layered window.
@@ -163,4 +165,7 @@ URL route `https://claude.ai/epitaxy/local_<uuid>` (both checked on 2.37337.1, 2
 same way, see `FooterLocator`. The room the line leaves for the app's dictation level marks is a
 measured size, not one read from the app (16 marks, 198 px from the first mark to the model chip
 at a 40 px chip height, on 6.28899.6, 2026-11-25): `FooterLocator.DictationRoomInHeights`. If an
-app update moves or widens the marks, that constant is the one to change.
+app update moves or widens the marks, that constant is the one to change. The line's left edge
+is the left edge of the model chip's parent group in UI Automation's control view (the footer's
+row on 6.28899.6, 2026-11-25); if a later build wraps the chip in something taller than a row,
+the line falls back to the nearest button at the chip's height, as it did before.

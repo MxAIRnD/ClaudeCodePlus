@@ -10,8 +10,8 @@ namespace Feature.ContextBar;
 
 /// <summary>
 /// The context line in the Claude app's prompt footer: a borderless, always-on-top, click-through
-/// layered window (per-pixel alpha: only the line and the figures show) placed between the
-/// permission-mode chip and the model chip of a running session (see <see cref="FooterLocator"/>).
+/// layered window (per-pixel alpha: only the line and the figures show) placed in the free room
+/// of a running session's prompt footer, before the model chip (see <see cref="FooterLocator"/>).
 /// Once <see cref="StartWatching"/> is called it polls the foreground window every 400 ms: shown
 /// with the figures of the session the app shows (its id read from the page's URL by
 /// <see cref="FooterLocator.ShownSessionId"/>, its figures from that session's own file under

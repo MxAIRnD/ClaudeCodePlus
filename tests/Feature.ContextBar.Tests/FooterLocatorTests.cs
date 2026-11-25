@@ -67,24 +67,96 @@ public sealed class FooterLocatorTests
         Assert.Equal(new Rectangle(989 + 20, 1493, 1773 - 200 - (989 + 20), 40), slot);
     }
 
-    [Fact]
-    public void The_slot_ends_before_the_dictation_level_marks()
+    // --- the footer's own row (app build 6.28899.6, 2026-11-25) ---
+
+    // The window as UI Automation reported it on that build (physical px): the mode chip now
+    // follows the model chip, so no chip of the row stands before the model chip. The probe adds
+    // the row itself (the model chip's parent group) and marks the row's own buttons. The
+    // sidebar's user menu sits at the same height, outside the row.
+    private static readonly Rectangle Row6 = new(693, 1469, 1862, 79);
+    private static readonly Rectangle ModelChip6 = new(2073, 1495, 179, 40);
+
+    private static FooterElement Chip(string name, Rectangle bounds) => new(name, FooterElementKind.Button, bounds, false, InFooterRow: true);
+
+    private static FooterElement Row(Rectangle bounds) => new(string.Empty, FooterElementKind.FooterRow, bounds, false);
+
+    private static List<FooterElement> RunningSession6() => new()
     {
-        // the footer row on app build 6.28899.6 (2026-11-25): the mode chip now follows the model
-        // chip, so the sidebar's user menu is the anchor; the level marks are no buttons
-        var elements = new List<FooterElement>
-        {
-            Button("Maks Ultra", new Rectangle(13, 1489, 660, 46)),
-            Button("Model: Fable 5.2 Extra", new Rectangle(2073, 1495, 179, 40)),
-            Button("Bypass permissions", new Rectangle(2257, 1495, 221, 40)),
-            Button("Usage: Weekly · Fable: 44%, Resets Thu", new Rectangle(2485, 1495, 41, 40)),
-        };
+        Button("Maks Ultra", new Rectangle(13, 1489, 660, 46)),
+        Button("Add", new Rectangle(719, 1423, 47, 47)),
+        Chip("Model: Fable 5.2 Extra", ModelChip6),
+        Chip("Bypass permissions", new Rectangle(2257, 1495, 221, 40)),
+        Chip("Usage: Weekly · Fable: 44%, Resets Thu", new Rectangle(2485, 1495, 41, 40)),
+        Row(Row6),
+    };
+
+    [Fact]
+    public void With_the_footers_row_the_slot_runs_from_the_rows_left_edge_to_the_dictation_room()
+    {
         int firstMark = 2073 - 198; // measured on a screenshot of that build: 16 marks over 176 px, 22 px before the chip
 
-        Rectangle? slot = FooterLocator.FindSlot(elements);
+        Rectangle? slot = FooterLocator.FindSlot(RunningSession6());
 
-        Assert.Equal(new Rectangle(673 + 20, 1495, 2073 - 200 - (673 + 20), 40), slot);
+        Assert.Equal(new Rectangle(693, 1495, 2073 - 200 - 693, 40), slot);
         Assert.True(slot!.Value.Right <= firstMark);
+    }
+
+    [Fact]
+    public void With_the_footers_row_buttons_that_are_not_the_rows_own_do_not_move_the_slot()
+    {
+        Rectangle expected = new(693, 1495, 2073 - 200 - 693, 40);
+        // 2026-11-25 09:43: a code block's "Copy code" button of the transcript, scrolled behind the footer
+        List<FooterElement> copyCode = RunningSession6();
+        copyCode.Add(Button("Copy code", new Rectangle(1870, 1480, 47, 47)));
+        // 2026-11-23 08:50: no sidebar button at that height at all
+        List<FooterElement> noSidebar = RunningSession6();
+        noSidebar.RemoveAll(e => e.Name == "Maks Ultra");
+        // a wider sidebar button, reaching further right, is still not the row's
+        List<FooterElement> wideSidebar = RunningSession6();
+        wideSidebar[0] = Button("Maks Ultra", new Rectangle(13, 1489, 900, 46));
+
+        Assert.Equal(expected, FooterLocator.FindSlot(copyCode));
+        Assert.Equal(expected, FooterLocator.FindSlot(noSidebar));
+        Assert.Equal(expected, FooterLocator.FindSlot(wideSidebar));
+    }
+
+    [Fact]
+    public void With_the_footers_row_its_own_chip_before_the_model_chip_is_the_anchor()
+    {
+        // a chip of another footer (a second pane's row at the same height) is not this row's
+        List<FooterElement> otherPane = RunningSession6();
+        otherPane.Add(Chip("Usage: other pane", new Rectangle(600, 1495, 41, 40)));
+        List<FooterElement> ownChip = RunningSession6();
+        ownChip.Add(Chip("Usage: other pane", new Rectangle(600, 1495, 41, 40)));
+        ownChip.Add(Chip("Plan mode", new Rectangle(706, 1495, 150, 40)));
+
+        Assert.Equal(new Rectangle(693, 1495, 2073 - 200 - 693, 40), FooterLocator.FindSlot(otherPane));
+        Assert.Equal(new Rectangle(856 + 20, 1495, 2073 - 200 - (856 + 20), 40), FooterLocator.FindSlot(ownChip));
+    }
+
+    [Fact]
+    public void The_smallest_row_around_the_model_chip_counts_and_a_group_too_tall_for_a_row_does_not()
+    {
+        List<FooterElement> nested = RunningSession6();
+        nested.Add(Row(new Rectangle(686, 1460, 1875, 88))); // a wider group around the same chips
+        nested.Add(Row(new Rectangle(100, 900, 500, 79))); // a row elsewhere, not around the chip
+        List<FooterElement> pane = RunningSession6();
+        pane.RemoveAll(e => e.Kind == FooterElementKind.FooterRow);
+        pane.Add(Row(new Rectangle(699, 71, 1862, 1464))); // the chat panel: the chip's parent is no row
+        pane.Add(Button("Copy code", new Rectangle(1870, 1480, 47, 47)));
+
+        Assert.Equal(new Rectangle(693, 1495, 2073 - 200 - 693, 40), FooterLocator.FindSlot(nested));
+        // without a row every button at that height anchors again: 1917 + 20 .. 2073 - 200 leaves no room
+        Assert.Null(FooterLocator.FindSlot(pane));
+    }
+
+    [Fact]
+    public void With_the_footers_row_the_new_session_composer_is_still_left_alone()
+    {
+        List<FooterElement> elements = RunningSession6();
+        elements[3] = Chip("Permissions: Bypass permissions", new Rectangle(2257, 1495, 221, 40));
+
+        Assert.Null(FooterLocator.FindSlot(elements));
     }
 
     [Fact]

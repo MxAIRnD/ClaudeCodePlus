@@ -8,13 +8,17 @@ namespace Feature.ContextBar;
 
 /// <summary>
 /// Finds where the context line goes and which session it belongs to, as plain functions over
-/// UI Automation snapshots. A running session's prompt footer (the row under the prompt box;
-/// names read on app build 2.37337.1, 2026-10-15) starts with the permission-mode chip ("Bypass
-/// permissions", named by the mode alone) and ends with the model chip ("Model: Fable 5.1"),
-/// the effort chip and the usage chip. The line takes the room between the mode chip and the
-/// model chip, less the room of the app's dictation level marks before the model chip
-/// (<see cref="DictationRoomInHeights"/>). The new-session screen's composer has a similar row
-/// whose chips are named
+/// UI Automation snapshots. A running session's prompt footer is the row under the prompt box.
+/// On app build 6.28899.6 (2026-11-25) its chips stand at its right end: the model chip
+/// ("Model: Fable 5.2 Extra"), the permission-mode chip ("Bypass permissions", named by the mode
+/// alone) and the usage chip. On build 2.37337.1 (2026-10-15) the mode chip came first, at the
+/// row's left end. The line takes the free room before the model chip: from the row's left edge,
+/// or from the row's own chip that ends nearest before the model chip, to the room of the app's
+/// dictation level marks (<see cref="DictationRoomInHeights"/>). The row and which buttons are
+/// its own come from the probe (<see cref="FooterElementKind.FooterRow"/>,
+/// <see cref="FooterElement.InFooterRow"/>): the sidebar's buttons, and the transcript's buttons
+/// scrolled behind the footer, sit at the same height without being the footer's. The
+/// new-session screen's composer has a similar row whose chips are named
 /// "Permissions: …" and "Environment: …"; no session is shown there, so the line stays away
 /// from it. The session shown is read from the page document's URL,
 /// <c>https://claude.ai/epitaxy/local_&lt;uuid&gt;</c> (the desktop session store's record id;
@@ -42,6 +46,13 @@ public static class FooterLocator
     /// buttons, so the locator cannot see them; the slot ends before where they start.
     /// </summary>
     public const int DictationRoomInHeights = 5;
+
+    /// <summary>
+    /// The greatest height of a group that still counts as the footer's row, in chip heights (the
+    /// row is 79 px high at a 40 px chip height on app build 6.28899.6). A taller parent of the
+    /// model chip is a pane, not the row: its buttons are not all the footer's.
+    /// </summary>
+    public const int MaxRowHeightInHeights = 3;
 
     /// <summary>
     /// The page URL of a shown session, as a regular expression: the app routes a session's page
@@ -116,13 +127,18 @@ public static class FooterLocator
     /// a button whose name starts with <see cref="ModelChipPrefix"/> (the lowest one if there
     /// are several); its row holds the buttons whose vertical centres are closer to its own than
     /// its height. On that row, a button named with <see cref="NewSessionPermissionsPrefix"/> or
-    /// <see cref="NewSessionEnvironmentPrefix"/> means the new-session composer: null. Else the
-    /// left anchor is the row's button ending nearest before the model chip (the mode chip). The
-    /// slot runs from the anchor's right edge plus half a chip height to
-    /// <see cref="DictationRoomInHeights"/> chip heights before the model chip's left edge (the
-    /// room of the app's dictation level marks), at the model chip's top and height; one narrower
-    /// than <see cref="MinWidthInHeights"/> chip heights is null. Names ignore case. Throws
-    /// <see cref="ArgumentNullException"/> for null.
+    /// <see cref="NewSessionEnvironmentPrefix"/> means the new-session composer: null. The
+    /// footer's row is the smallest <see cref="FooterElementKind.FooterRow"/> element around the
+    /// model chip that is no taller than <see cref="MaxRowHeightInHeights"/> chip heights. With
+    /// it, the slot starts at the row's left edge, or half a chip height after the row's own
+    /// button (<see cref="FooterElement.InFooterRow"/>, inside the row's bounds) that ends
+    /// nearest before the model chip, if there is one; other buttons at that height do not count.
+    /// Without it (the probe could not read the row), the slot starts half a chip height after
+    /// whichever button on the row ends nearest before the model chip, and there is no slot
+    /// without such a button. The slot ends <see cref="DictationRoomInHeights"/> chip heights
+    /// before the model chip's left edge (the room of the app's dictation level marks), at the
+    /// model chip's top and height; one narrower than <see cref="MinWidthInHeights"/> chip
+    /// heights is null. Names ignore case. Throws <see cref="ArgumentNullException"/> for null.
     /// </summary>
     public static Rectangle? FindSlot(IReadOnlyList<FooterElement> elements)
     {
@@ -135,6 +151,7 @@ public static class FooterLocator
         }
 
         Rectangle chip = model.Value;
+        Rectangle? row = FooterRowOf(elements, chip);
         Rectangle? anchor = null;
         foreach (FooterElement e in elements)
         {
@@ -148,19 +165,29 @@ public static class FooterLocator
                 return null;
             }
 
-            if (e.Bounds.Right <= chip.Left && (anchor is null || e.Bounds.Right > anchor.Value.Right))
+            // with the footer's row known, only its own buttons anchor the line
+            if ((row is null || (e.InFooterRow && row.Value.Contains(e.Bounds)))
+                && e.Bounds.Right <= chip.Left && (anchor is null || e.Bounds.Right > anchor.Value.Right))
             {
                 anchor = e.Bounds;
             }
         }
 
-        if (anchor is null)
+        int gap = chip.Height / 2;
+        int left;
+        if (anchor is not null)
+        {
+            left = anchor.Value.Right + gap;
+        }
+        else if (row is not null)
+        {
+            left = row.Value.Left;
+        }
+        else
         {
             return null;
         }
 
-        int gap = chip.Height / 2;
-        int left = anchor.Value.Right + gap;
         int width = chip.Left - (chip.Height * DictationRoomInHeights) - left;
         return width < chip.Height * MinWidthInHeights ? null : new Rectangle(left, chip.Top, width, chip.Height);
     }
@@ -217,6 +244,24 @@ public static class FooterLocator
         }
 
         return model;
+    }
+
+    // The footer's row around the chip: the smallest drawn FooterRow element that holds the chip
+    // and is no taller than MaxRowHeightInHeights chip heights; null when there is none.
+    private static Rectangle? FooterRowOf(IReadOnlyList<FooterElement> elements, Rectangle chip)
+    {
+        Rectangle? row = null;
+        foreach (FooterElement e in elements)
+        {
+            if (IsDrawn(e) && e.Kind == FooterElementKind.FooterRow && e.Bounds.Contains(chip)
+                && e.Bounds.Height <= chip.Height * MaxRowHeightInHeights
+                && (row is null || Area(e.Bounds) < Area(row.Value)))
+            {
+                row = e.Bounds;
+            }
+        }
+
+        return row;
     }
 
     // The drawn buttons on the model chip's row, or on the lowest row of all when there is no
@@ -299,4 +344,6 @@ public static class FooterLocator
     private static bool OnRow(Rectangle r, Rectangle chip) => Math.Abs(CenterY(r) - CenterY(chip)) < chip.Height;
 
     private static double CenterY(Rectangle r) => r.Top + (r.Height / 2.0);
+
+    private static long Area(Rectangle r) => (long)r.Width * r.Height;
 }
