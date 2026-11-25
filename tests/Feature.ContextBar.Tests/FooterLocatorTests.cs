@@ -60,11 +60,31 @@ public sealed class FooterLocatorTests
     }
 
     [Fact]
-    public void Running_session_slot_runs_from_the_mode_chip_to_the_model_chip_with_half_a_height_of_gap()
+    public void Running_session_slot_runs_from_half_a_height_after_the_mode_chip_to_five_heights_before_the_model_chip()
     {
         Rectangle? slot = FooterLocator.FindSlot(RunningSession());
 
-        Assert.Equal(new Rectangle(989 + 20, 1493, 1773 - 20 - (989 + 20), 40), slot);
+        Assert.Equal(new Rectangle(989 + 20, 1493, 1773 - 200 - (989 + 20), 40), slot);
+    }
+
+    [Fact]
+    public void The_slot_ends_before_the_dictation_level_marks()
+    {
+        // the footer row on app build 6.28899.6 (2026-11-25): the mode chip now follows the model
+        // chip, so the sidebar's user menu is the anchor; the level marks are no buttons
+        var elements = new List<FooterElement>
+        {
+            Button("Maks Ultra", new Rectangle(13, 1489, 660, 46)),
+            Button("Model: Fable 5.2 Extra", new Rectangle(2073, 1495, 179, 40)),
+            Button("Bypass permissions", new Rectangle(2257, 1495, 221, 40)),
+            Button("Usage: Weekly · Fable: 44%, Resets Thu", new Rectangle(2485, 1495, 41, 40)),
+        };
+        int firstMark = 2073 - 198; // measured on a screenshot of that build: 16 marks over 176 px, 22 px before the chip
+
+        Rectangle? slot = FooterLocator.FindSlot(elements);
+
+        Assert.Equal(new Rectangle(673 + 20, 1495, 2073 - 200 - (673 + 20), 40), slot);
+        Assert.True(slot!.Value.Right <= firstMark);
     }
 
     [Fact]
@@ -85,7 +105,7 @@ public sealed class FooterLocatorTests
         List<FooterElement> elements = RunningSession();
         elements[4] = Button("Plan mode", new Rectangle(770, 1493, 150, 40));
 
-        Assert.Equal(new Rectangle(920 + 20, 1493, 1773 - 20 - 940, 40), FooterLocator.FindSlot(elements));
+        Assert.Equal(new Rectangle(920 + 20, 1493, 1773 - 200 - 940, 40), FooterLocator.FindSlot(elements));
     }
 
     [Fact]
@@ -125,10 +145,13 @@ public sealed class FooterLocatorTests
     [Fact]
     public void A_slot_narrower_than_three_chip_heights_is_null()
     {
-        // the model chip right after the mode chip: 989 + 20 .. 1120 - 20 = 91 px < 120
-        Rectangle? slot = FooterLocator.FindSlot(RunningSession(new Rectangle(1120, 1493, 104, 40)));
+        // the model chip close after the mode chip: 989 + 20 .. 1328 - 200 = 119 px < 120
+        Rectangle? slot = FooterLocator.FindSlot(RunningSession(new Rectangle(1328, 1493, 104, 40)));
+        // one pixel further it is wide enough: 989 + 20 .. 1329 - 200 = 120 px
+        Rectangle? widest = FooterLocator.FindSlot(RunningSession(new Rectangle(1329, 1493, 104, 40)));
 
         Assert.Null(slot);
+        Assert.Equal(new Rectangle(1009, 1493, 120, 40), widest);
     }
 
     [Fact]
@@ -139,7 +162,7 @@ public sealed class FooterLocatorTests
         elements.Add(Button("Something above", new Rectangle(1500, 1400, 100, 40))); // another row
         elements.Add(Button("Model: Other", new Rectangle(1700, 900, 104, 40))); // higher up: not the footer
 
-        Assert.Equal(new Rectangle(1009, 1493, 744, 40), FooterLocator.FindSlot(elements));
+        Assert.Equal(new Rectangle(1009, 1493, 564, 40), FooterLocator.FindSlot(elements));
     }
 
     // --- the shown session ---

@@ -12,7 +12,9 @@ namespace Feature.ContextBar;
 /// names read on app build 2.37337.1, 2026-10-15) starts with the permission-mode chip ("Bypass
 /// permissions", named by the mode alone) and ends with the model chip ("Model: Fable 5.1"),
 /// the effort chip and the usage chip. The line takes the room between the mode chip and the
-/// model chip. The new-session screen's composer has a similar row whose chips are named
+/// model chip, less the room of the app's dictation level marks before the model chip
+/// (<see cref="DictationRoomInHeights"/>). The new-session screen's composer has a similar row
+/// whose chips are named
 /// "Permissions: …" and "Environment: …"; no session is shown there, so the line stays away
 /// from it. The session shown is read from the page document's URL,
 /// <c>https://claude.ai/epitaxy/local_&lt;uuid&gt;</c> (the desktop session store's record id;
@@ -32,6 +34,14 @@ public static class FooterLocator
 
     /// <summary>The least width of a slot worth drawing in, in chip heights.</summary>
     public const int MinWidthInHeights = 3;
+
+    /// <summary>
+    /// The room kept free before the model chip, in chip heights. While the app listens to
+    /// dictation it draws its level marks there: 16 marks, 176 px wide, starting 198 px before
+    /// the chip at a 40 px chip height (read on app build 6.28899.6, 2026-11-25). They are not
+    /// buttons, so the locator cannot see them; the slot ends before where they start.
+    /// </summary>
+    public const int DictationRoomInHeights = 5;
 
     /// <summary>
     /// The page URL of a shown session, as a regular expression: the app routes a session's page
@@ -108,9 +118,10 @@ public static class FooterLocator
     /// its height. On that row, a button named with <see cref="NewSessionPermissionsPrefix"/> or
     /// <see cref="NewSessionEnvironmentPrefix"/> means the new-session composer: null. Else the
     /// left anchor is the row's button ending nearest before the model chip (the mode chip). The
-    /// slot runs from the anchor's right edge plus half a chip height to the model chip's left
-    /// edge less the same gap, at the model chip's top and height; one narrower than
-    /// <see cref="MinWidthInHeights"/> chip heights is null. Names ignore case. Throws
+    /// slot runs from the anchor's right edge plus half a chip height to
+    /// <see cref="DictationRoomInHeights"/> chip heights before the model chip's left edge (the
+    /// room of the app's dictation level marks), at the model chip's top and height; one narrower
+    /// than <see cref="MinWidthInHeights"/> chip heights is null. Names ignore case. Throws
     /// <see cref="ArgumentNullException"/> for null.
     /// </summary>
     public static Rectangle? FindSlot(IReadOnlyList<FooterElement> elements)
@@ -150,7 +161,7 @@ public static class FooterLocator
 
         int gap = chip.Height / 2;
         int left = anchor.Value.Right + gap;
-        int width = chip.Left - gap - left;
+        int width = chip.Left - (chip.Height * DictationRoomInHeights) - left;
         return width < chip.Height * MinWidthInHeights ? null : new Rectangle(left, chip.Top, width, chip.Height);
     }
 

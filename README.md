@@ -30,7 +30,9 @@ chip: the used part of the context window, sky blue at the window's start throug
 gold and orange to red at its end (so the color at the line's tip reads the level), the rest of
 the window as the same gradient faintly, a white knob at the tip, a faint tick where
 auto-compaction runs, and the percentage and the counts ("37%  370K / 1M") before it. It takes
-no height of its own. The schemes and track variants are `BarStyle` presets; the one drawn is
+no height of its own. It ends five chip heights before the model chip: while the app listens to
+dictation it draws its level marks there, and the line stops about a quarter of a chip height
+before the first one. The schemes and track variants are `BarStyle` presets; the one drawn is
 `BarStyle.Default`.
 
 Two parts make it:
@@ -158,4 +160,7 @@ on 2.26454.2). If an app update renames them, the button stops appearing until
 `ChipRowLocator`'s constants are updated; the diagnostics file then says what the app showed
 instead. The context line depends on the footer's "Model: …" chip and on the session page's
 URL route `https://claude.ai/epitaxy/local_<uuid>` (both checked on 2.37337.1, 2026-10-15) the
-same way, see `FooterLocator`.
+same way, see `FooterLocator`. The room the line leaves for the app's dictation level marks is a
+measured size, not one read from the app (16 marks, 198 px from the first mark to the model chip
+at a 40 px chip height, on 6.28899.6, 2026-11-25): `FooterLocator.DictationRoomInHeights`. If an
+app update moves or widens the marks, that constant is the one to change.
