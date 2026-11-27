@@ -9,6 +9,8 @@ opens a searchable list of **every** project folder you have used with Claude, m
 Pick one (Enter or double-click) and it opens as a new Code session in that folder, through the
 app's own `claude://code/new?folder=` link.
 
+![The "All projects" button after the new-session chips "This computer" and "ClaudeCodePlus"](docs/all-projects-button.png)
+
 - **Read-only.** It reads Claude's local session data (the desktop session store and
   `~\.claude\projects`) and never writes to it. It never changes, patches or injects into the
   app.
@@ -156,7 +158,7 @@ redirects `%APPDATA%` writes into a private store, so the shortcut would not rea
 | `src/App.Host` | the exe (`ClaudeCodePlus.exe`) |
 | `tests/*` | xUnit suites per module, cross-module flows, dependency rules |
 | `tools/` | the installer, its check, and the read-only page-document capture |
-| `docs/` | the README's screenshot |
+| `docs/` | the README's screenshots |
 
 ## Caveat
 The button depends on the app's accessible names: "Environment: …" (checked on Claude desktop
