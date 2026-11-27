@@ -24,6 +24,8 @@ app's own `claude://code/new?folder=` link.
 - **Exit.** Right-click the button and choose "Exit" to remove it until the next sign-in.
 
 ## The context line
+![The context line in a session's prompt footer: "46%  457K / 1M", the gradient line with its knob, then the model chip](docs/context-line.png)
+
 A running session's prompt footer (the row under the prompt box: "Fable 5.2 · Extra  Bypass
 permissions …") gets a thin gradient line in its free room, from the row's left edge to the
 model chip: the used part of the context window, sky blue at the window's start through green, lime,
@@ -154,6 +156,7 @@ redirects `%APPDATA%` writes into a private store, so the shortcut would not rea
 | `src/App.Host` | the exe (`ClaudeCodePlus.exe`) |
 | `tests/*` | xUnit suites per module, cross-module flows, dependency rules |
 | `tools/` | the installer, its check, and the read-only page-document capture |
+| `docs/` | the README's screenshot |
 
 ## Caveat
 The button depends on the app's accessible names: "Environment: …" (checked on Claude desktop
