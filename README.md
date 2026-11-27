@@ -11,6 +11,8 @@ app's own `claude://code/new?folder=` link.
 
 ![The "All projects" button after the new-session chips "This computer" and "ClaudeCodePlus"](docs/all-projects-button.png)
 
+![The project list it opens: "Claude Code Plus — 63 projects", most recent first, with each project's last use, path and source](docs/project-list.png)
+
 - **Read-only.** It reads Claude's local session data (the desktop session store and
   `~\.claude\projects`) and never writes to it. It never changes, patches or injects into the
   app.
