@@ -26,7 +26,17 @@ public sealed class ChipRowLocatorTests
     private static readonly Rectangle EnvironmentRow = new(1012, 1493, 299, 40);
     private static readonly Rectangle NewButton = new(1321, 1493, 140, 40);
 
+    // The current layout (app build 19.28495.1, 2026-12-17), same capture rules. The composer
+    // stands in the middle of the page; the prompt box's "Add" button is the anchor, and the
+    // "Runs on" chip sits on the row below it.
+    private static readonly Rectangle PromptBox = new(1005, 796, 1035, 104);
+    private static readonly Rectangle AddButton = new(992, 908, 47, 46);
+    private static readonly Rectangle RunsOnChip = new(1244, 980, 157, 46);
+    private static readonly Rectangle CurrentModelChip = new(1524, 980, 233, 46);
+
     private static ChipElement Button(string name, Rectangle bounds) => new(name, ChipElementKind.Button, bounds, false);
+
+    private static ChipElement Edit(string name, Rectangle bounds) => new(name, ChipElementKind.Edit, bounds, false);
 
     private static ChipElement CheckBox(string name, Rectangle bounds) => new(name, ChipElementKind.CheckBox, bounds, false);
 
@@ -67,6 +77,55 @@ public sealed class ChipRowLocatorTests
 
     private static List<ChipElement> NewSessionComposer() => NewSessionComposer(new Rectangle(2005, 1493, 103, 40));
 
+    // The new-session screen of the current layout (URL without a session id): the prompt box,
+    // its button row, the chip row below, the sidebar's lowest row further down.
+    private static List<ChipElement> CurrentNewSession() => new()
+    {
+        Edit("Prompt", PromptBox),
+        Button("Add", AddButton),
+        Button("Talk to Claude", new Rectangle(1843, 908, 46, 46)),
+        Button("Stop dictation", new Rectangle(1901, 908, 47, 46)),
+        Button("Dictation settings", new Rectangle(1950, 908, 24, 46)),
+        Button("Send", new Rectangle(1993, 908, 47, 46)),
+        Button("Folder: Sample", new Rectangle(991, 980, 248, 46)),
+        Button("Runs on: Local", RunsOnChip),
+        Button("Model: Fable 5.2 Extra", CurrentModelChip),
+        Button("Switch to Auto", new Rectangle(1998, 986, 33, 34)),
+        Button("User menu", new Rectangle(13, 1489, 389, 46)),
+        Document(string.Empty, CurrentShellUrl),
+        Document("Claude Code", "https://claude.ai/epitaxy"),
+    };
+
+    // A running session of the current layout: the one-line prompt box with its "Add" button,
+    // the footer's chips (an "Environment" chip among them), the session page's URL.
+    private static List<ChipElement> CurrentRunningSession() => new()
+    {
+        Button("Add", new Rectangle(639, 1423, 47, 47)),
+        Edit("Prompt", new Rectangle(698, 1429, 1172, 35)),
+        Button("Folder: Sample", new Rectangle(642, 1495, 225, 40)),
+        Button("Environment: Local", new Rectangle(872, 1495, 110, 40)),
+        Button("Branch: main", new Rectangle(988, 1495, 104, 40)),
+        Button("Model: Fable 5.2 Extra", new Rectangle(1376, 1495, 185, 40)),
+        Button("Switch to Auto", new Rectangle(1784, 1498, 33, 34)),
+        Button("Context 174K / 1M (17%)", new Rectangle(1820, 1495, 53, 40)),
+        Button("User menu", new Rectangle(13, 1489, 389, 46)),
+        Document(string.Empty, CurrentShellUrl),
+        Document("Some title - Claude Code", SessionUrl),
+    };
+
+    // The current new-session screen with the prompt box's "Add" button replaced.
+    private static List<ChipElement> CurrentNewSessionWithAdd(ChipElement? add)
+    {
+        List<ChipElement> elements = CurrentNewSession();
+        elements.RemoveAll(e => e.Name == "Add");
+        if (add is ChipElement replacement)
+        {
+            elements.Add(replacement);
+        }
+
+        return elements;
+    }
+
     private static List<ChipElement> WithEnvironmentChip(params ChipElement[] others)
     {
         List<ChipElement> elements = new() { Button("Environment: AI", EnvironmentChip) };
@@ -87,6 +146,13 @@ public sealed class ChipRowLocatorTests
     public void Environment_chip_prefix_is_the_start_of_the_apps_accessible_name()
     {
         Assert.Equal("Environment: ", ChipRowLocator.EnvironmentChipPrefix);
+    }
+
+    [Fact]
+    public void Runs_on_chip_prefix_and_add_name_are_the_apps_accessible_names()
+    {
+        Assert.Equal("Runs on: ", ChipRowLocator.RunsOnChipPrefix);
+        Assert.Equal("Add", ChipRowLocator.AddName);
     }
 
     // --- FindAnchor: argument and empty ---
@@ -754,6 +820,169 @@ public sealed class ChipRowLocatorTests
         Assert.Equal(EnvironmentRow, ChipRowLocator.FindAnchor(elements));
     }
 
+    // --- FindAnchor: the current layout (app build 19.28495.1) ---
+
+    [Fact]
+    public void FindAnchor_current_new_session_screen_is_the_add_button()
+    {
+        Assert.Equal(new Rectangle(992, 908, 47, 46), ChipRowLocator.FindAnchor(CurrentNewSession()));
+    }
+
+    [Fact]
+    public void FindAnchor_current_new_session_screen_does_not_depend_on_order()
+    {
+        List<ChipElement> elements = CurrentNewSession();
+        elements.Reverse();
+
+        Assert.Equal(AddButton, ChipRowLocator.FindAnchor(elements));
+    }
+
+    [Fact]
+    public void FindAnchor_current_running_session_is_null()
+    {
+        // The footer's "Environment: Local" chip put the button into a running session before.
+        List<ChipElement> elements = CurrentRunningSession();
+
+        Assert.Null(ChipRowLocator.FindAnchor(elements));
+        Assert.Null(ChipRowLocator.Report(elements, ChipRowLocator.FindAnchor(elements)));
+    }
+
+    [Fact]
+    public void FindAnchor_current_running_session_with_every_older_anchor_is_still_null()
+    {
+        List<ChipElement> elements = CurrentRunningSession();
+        elements.Add(Button("Add another folder", AddFolder));
+        elements.Add(CheckBox("worktree", Box));
+        elements.Add(Text("worktree", Label));
+        elements.Add(Button("Runs on: Local", RunsOnChip));
+
+        Assert.Null(ChipRowLocator.FindAnchor(elements));
+        Assert.Null(ChipRowLocator.Report(elements, ChipRowLocator.FindAnchor(elements)));
+    }
+
+    [Theory]
+    [InlineData("runs on: local")]
+    [InlineData("RUNS ON: LOCAL")]
+    [InlineData("Runs on: ")]
+    public void FindAnchor_runs_on_prefix_ignores_case_and_the_environments_name(string name)
+    {
+        List<ChipElement> elements = CurrentNewSession();
+        elements[7] = Button(name, RunsOnChip);
+
+        Assert.Equal(AddButton, ChipRowLocator.FindAnchor(elements));
+    }
+
+    [Theory]
+    [InlineData("Runs on:Local")]
+    [InlineData("Runs on")]
+    [InlineData("Runs: Local")]
+    [InlineData(" Runs on: Local")]
+    public void FindAnchor_runs_on_name_must_start_with_the_full_prefix(string name)
+    {
+        List<ChipElement> elements = CurrentNewSession();
+        elements[7] = Button(name, RunsOnChip);
+
+        Assert.Null(ChipRowLocator.FindAnchor(elements));
+    }
+
+    [Fact]
+    public void FindAnchor_add_button_without_a_runs_on_chip_is_not_an_anchor()
+    {
+        Assert.Null(ChipRowLocator.FindAnchor(new[] { Button("Add", AddButton), Edit("Prompt", PromptBox) }));
+    }
+
+    [Fact]
+    public void FindAnchor_older_anchors_win_over_the_add_button()
+    {
+        List<ChipElement> withAddFolder = CurrentNewSession();
+        withAddFolder.Add(Button("Add another folder", AddFolder));
+        List<ChipElement> withBox = CurrentNewSession();
+        withBox.Add(CheckBox("worktree", Box));
+        withBox.Add(Text("worktree", Label));
+
+        Assert.Equal(AddFolder, ChipRowLocator.FindAnchor(withAddFolder));
+        Assert.Equal(Rectangle.Union(Box, Label), ChipRowLocator.FindAnchor(withBox));
+    }
+
+    [Fact]
+    public void FindAnchor_runs_on_chip_wins_over_the_environment_chip()
+    {
+        List<ChipElement> elements = CurrentNewSession();
+        elements.Add(Button("Environment: AI", EnvironmentChip));
+
+        Assert.Equal(AddButton, ChipRowLocator.FindAnchor(elements));
+    }
+
+    // --- FindAnchor: the "Add" button over the "Runs on" chip ---
+
+    public static TheoryData<ChipElement?> UnusableAddButtons => new()
+    {
+        null, // none
+        new ChipElement("Add", ChipElementKind.Button, AddButton, true), // off screen
+        Button("Add", new Rectangle(992, 908, 0, 46)), // empty bounds
+        Text("Add", AddButton), // not a button
+        Edit("Add", AddButton),
+        CheckBox("Add", AddButton),
+        Other("Add", AddButton),
+        Button("Add files", AddButton), // another name
+        Button("Add", new Rectangle(992, 1040, 47, 46)), // below the chip
+        Button("Add", new Rectangle(992, 935, 47, 46)), // ends one pixel below the chip's top
+        Button("Add", new Rectangle(992, 841, 47, 46)), // starts 139 px above the chip, over three chip heights
+        Button("Add", new Rectangle(1245, 908, 47, 46)), // starts right of the chip's left edge
+    };
+
+    [Theory]
+    [MemberData(nameof(UnusableAddButtons))]
+    public void FindAnchor_runs_on_chip_without_a_usable_add_button_is_the_chip_and_its_row(ChipElement? add)
+    {
+        // The model chip starts 123 px after the chip ends, more than a chip height: not joined.
+        Assert.Equal(RunsOnChip, ChipRowLocator.FindAnchor(CurrentNewSessionWithAdd(add)));
+    }
+
+    [Fact]
+    public void FindAnchor_runs_on_chip_without_an_add_button_joins_its_row_neighbours()
+    {
+        // Chip ends at 1401, height 46: a neighbour starting at 1447 is exactly 46 later; the
+        // model chip starts 57 after the neighbour ends and stays out.
+        Rectangle neighbour = new(1447, 980, 20, 46);
+        List<ChipElement> elements = CurrentNewSessionWithAdd(null);
+        elements.Add(Button("Permissions: Ask", neighbour));
+
+        Assert.Equal(new Rectangle(1244, 980, 223, 46), ChipRowLocator.FindAnchor(elements));
+    }
+
+    [Theory]
+    [InlineData(992, 842)] // starts exactly three chip heights (138 px) above the chip
+    [InlineData(992, 934)] // ends exactly at the chip's top
+    [InlineData(1244, 908)] // starts at the chip's left edge
+    public void FindAnchor_add_button_at_the_limits_is_the_anchor(int x, int y)
+    {
+        Rectangle add = new(x, y, 47, 46);
+
+        Assert.Equal(add, ChipRowLocator.FindAnchor(CurrentNewSessionWithAdd(Button("Add", add))));
+    }
+
+    [Fact]
+    public void FindAnchor_lowest_usable_add_button_wins_in_any_order()
+    {
+        Rectangle upper = new(992, 860, 47, 46);
+        Rectangle tooLow = new(992, 1100, 47, 46);
+        List<ChipElement> elements = CurrentNewSessionWithAdd(Button("Add", upper));
+        elements.Add(Button("Add", AddButton));
+        elements.Add(Button("Add", tooLow));
+
+        Assert.Equal(AddButton, ChipRowLocator.FindAnchor(elements));
+        elements.Reverse();
+        Assert.Equal(AddButton, ChipRowLocator.FindAnchor(elements));
+    }
+
+    [Fact]
+    public void FindAnchor_add_name_ignores_case_and_must_match_exactly()
+    {
+        Assert.Equal(AddButton, ChipRowLocator.FindAnchor(CurrentNewSessionWithAdd(Button("ADD", AddButton))));
+        Assert.Equal(RunsOnChip, ChipRowLocator.FindAnchor(CurrentNewSessionWithAdd(Button("Add ", AddButton))));
+    }
+
     // --- ButtonBounds ---
 
     [Fact]
@@ -766,6 +995,13 @@ public sealed class ChipRowLocatorTests
     public void ButtonBounds_for_the_environment_row()
     {
         Assert.Equal(new Rectangle(1321, 1493, 140, 40), ChipRowLocator.ButtonBounds(EnvironmentRow, 100));
+    }
+
+    [Fact]
+    public void ButtonBounds_for_the_add_button()
+    {
+        // Add ends at 1039, height 46: an 11 px gap.
+        Assert.Equal(new Rectangle(1050, 908, 146, 46), ChipRowLocator.ButtonBounds(AddButton, 100));
     }
 
     [Theory]
@@ -920,10 +1156,49 @@ public sealed class ChipRowLocatorTests
         Assert.False(ChipRowLocator.Collides(NewButton, EnvironmentRow, new[] { element }));
     }
 
+    [Fact]
+    public void Collides_placement_found_in_the_current_new_session_screen_is_free()
+    {
+        List<ChipElement> elements = CurrentNewSession();
+        Rectangle anchor = ChipRowLocator.FindAnchor(elements)!.Value;
+
+        Assert.Equal(AddButton, anchor);
+        Assert.False(ChipRowLocator.Collides(ChipRowLocator.ButtonBounds(anchor, 100), anchor, elements));
+    }
+
+    [Fact]
+    public void Collides_one_line_prompt_box_on_the_buttons_row_is_true()
+    {
+        // The "Add" button of a one-line prompt box, its text on the same row right after it.
+        Rectangle add = new(639, 1423, 47, 47);
+        Rectangle bounds = ChipRowLocator.ButtonBounds(add, 100);
+
+        Assert.True(ChipRowLocator.Collides(bounds, add, new[] { Button("Add", add), Edit("Prompt", new Rectangle(698, 1429, 1172, 35)) }));
+    }
+
+    [Fact]
+    public void Collides_prompt_box_only_above_the_buttons_row_is_false()
+    {
+        // The prompt box ends at 900, the button starts at 908.
+        Rectangle bounds = ChipRowLocator.ButtonBounds(AddButton, 100);
+
+        Assert.False(ChipRowLocator.Collides(bounds, AddButton, new[] { Button("Add", AddButton), Edit("Prompt", PromptBox) }));
+    }
+
+    [Fact]
+    public void Collides_offscreen_edit_is_false()
+    {
+        Rectangle add = new(639, 1423, 47, 47);
+        ChipElement hidden = new("Prompt", ChipElementKind.Edit, new Rectangle(698, 1429, 1172, 35), true);
+
+        Assert.False(ChipRowLocator.Collides(ChipRowLocator.ButtonBounds(add, 100), add, new[] { hidden }));
+    }
+
     // --- AppVersion and Report: the diagnostics ---
 
     private const string SessionUrl = "https://claude.ai/epitaxy/local_8804b5b6-7c1d-4e2f-9a3b-0c1d2e3f4a5b";
     private const string ShellUrl = "file:///C:/Program%20Files/WindowsApps/Claude_2.37337.1.0_x64__pzs8sxrjxfjjc/app/resources/app.asar/.vite/renderer/main_window/index.html";
+    private const string CurrentShellUrl = "file:///C:/Program%20Files/WindowsApps/Claude_19.28495.1.0_x64__pzs8sxrjxfjjc/app/resources/app.asar/.vite/renderer/main_window/index.html";
 
     private static ChipElement Document(string name, string url) => new(name, ChipElementKind.Document, new Rectangle(0, 0, 2561, 1548), false, url);
 
@@ -947,16 +1222,34 @@ public sealed class ChipRowLocatorTests
     }
 
     [Fact]
-    public void Report_on_a_composer_without_an_anchor_lists_the_documents_and_the_lowest_row()
+    public void Report_on_a_composer_without_an_anchor_lists_the_documents_and_the_model_chips_row()
     {
         List<ChipElement> elements = RenamedComposer();
 
         string? report = ChipRowLocator.Report(elements, ChipRowLocator.FindAnchor(elements));
 
         Assert.Equal(
-            "app 2.37337.1.0: a composer but no chip-row anchor; documents: [name 0 chars, url file:///C:/Program%20Files/WindowsApps/Claude_2.37337.1.0_x64__pzs8sxrjxfjjc/app/resources/app.asar/.vite/renderer/main_…] [name 11 chars, url https://claude.ai/epitaxy/new]; buttons on the lowest row: "
+            "app 2.37337.1.0: a composer but no chip-row anchor; documents: [name 0 chars, url file:///C:/Program%20Files/WindowsApps/Claude_2.37337.1.0_x64__pzs8sxrjxfjjc/app/resources/app.asar/.vite/renderer/main_…] [name 11 chars, url https://claude.ai/epitaxy/new]; buttons on the model chip's row: "
             + "'Env: AI' 1012,1493 75x40 | 'Permissions: Bypass permissions' 1092,1493 219x40 | 'Model: Fable 5.1' 2005,1493 103x40 | 'Effort: Extra' 2114,1493 74x40 | 'Usage: Weekly' 2196,1493 40x40",
             report);
+    }
+
+    [Fact]
+    public void Report_lists_the_model_chips_row_and_not_the_sidebars_lower_row()
+    {
+        // The current layout with the "Runs on" chip renamed by an app update: the composer stands
+        // in the middle of the page, the sidebar's user menu is the window's lowest row.
+        List<ChipElement> elements = CurrentNewSession();
+        elements[7] = Button("Location: Local", RunsOnChip);
+
+        string? report = ChipRowLocator.Report(elements, ChipRowLocator.FindAnchor(elements));
+
+        Assert.NotNull(report);
+        Assert.StartsWith("app 19.28495.1.0: a composer but no chip-row anchor; documents: ", report);
+        Assert.EndsWith(
+            "; buttons on the model chip's row: 'Folder: Sample' 991,980 248x46 | 'Location: Local' 1244,980 157x46 | 'Model: Fable 5.2 Extra' 1524,980 233x46 | 'Switch to Auto' 1998,986 33x34",
+            report);
+        Assert.DoesNotContain("User menu", report);
     }
 
     [Fact]

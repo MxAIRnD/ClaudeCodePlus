@@ -8,11 +8,11 @@ using System.Windows.Forms;
 namespace Feature.ChipButton;
 
 /// <summary>
-/// A small borderless, always-on-top button labelled "All projects" that sits right after the
-/// chip row of the Claude app's new-session composer (see <see cref="ChipRowLocator"/>). Once
+/// A small borderless, always-on-top button labelled "All projects" that sits in the Claude
+/// app's new-session composer, after the anchor <see cref="ChipRowLocator"/> finds. Once
 /// <see cref="StartWatching"/> is called it polls the foreground window every 400 ms: shown at
-/// the row while a Claude window with the row is in front, hidden otherwise, and hidden when
-/// it would cover one of the app's own buttons. While a Claude window with a composer is in
+/// the anchor while a Claude window with the new-session screen is in front, hidden otherwise,
+/// and hidden when it would cover one of the app's own buttons or the prompt's text. While a Claude window with a composer is in
 /// front and no anchor is found, what is seen goes to the diagnostics file
 /// (<see cref="ChipButtonOptions.DiagnosticsFile"/>), once per change. It never takes the focus.
 /// A left click raises <see cref="Pressed"/>; its context menu offers the same and "Exit", which

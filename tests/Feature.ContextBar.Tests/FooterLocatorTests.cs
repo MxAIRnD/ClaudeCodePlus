@@ -159,6 +159,74 @@ public sealed class FooterLocatorTests
         Assert.Null(FooterLocator.FindSlot(elements));
     }
 
+    // --- the footer with the environment chip (app build 19.28495.1, 2026-12-17) ---
+
+    // The window as UI Automation reported it on that build (physical px): the folder,
+    // environment and branch chips start the row, the model chip, the permission mode and the
+    // usage chip follow later; the one-line prompt box's "Add" button sits on the row above.
+    private static readonly Rectangle Row19 = new(613, 1469, 1283, 79);
+    private static readonly Rectangle ModelChip19 = new(1376, 1495, 185, 40);
+
+    private static List<FooterElement> RunningSession19(Rectangle environment, Rectangle branch) => new()
+    {
+        Button("User menu", new Rectangle(13, 1489, 389, 46)),
+        Button("Add", new Rectangle(639, 1423, 47, 47)),
+        Chip("Folder: Sample", new Rectangle(642, 1495, environment.Left - 5 - 642, 40)),
+        Chip("Environment: Local", environment),
+        Chip("Branch: main", branch),
+        Chip("Model: Fable 5.2 Extra", ModelChip19),
+        Chip("Switch to Auto", new Rectangle(1784, 1498, 33, 34)),
+        Chip("Context 174K / 1M (17%)", new Rectangle(1820, 1495, 53, 40)),
+        Row(Row19),
+        ShellDocument(),
+        SessionDocument(),
+    };
+
+    private static List<FooterElement> RunningSession19() =>
+        RunningSession19(new Rectangle(872, 1495, 110, 40), new Rectangle(988, 1495, 104, 40));
+
+    [Fact]
+    public void With_the_environment_chip_the_slot_keeps_a_quarter_height_free_after_the_branch_and_before_the_model_chip()
+    {
+        Assert.Equal(new Rectangle(1092 + 10, 1495, 1376 - 10 - (1092 + 10), 40), FooterLocator.FindSlot(RunningSession19()));
+    }
+
+    [Fact]
+    public void With_the_environment_chip_a_longer_branch_leaves_a_shorter_slot()
+    {
+        // measured in another session: the branch chip 958..1202
+        List<FooterElement> elements = RunningSession19(new Rectangle(843, 1495, 110, 40), new Rectangle(958, 1495, 244, 40));
+
+        Assert.Equal(new Rectangle(1212, 1495, 154, 40), FooterLocator.FindSlot(elements));
+    }
+
+    [Fact]
+    public void With_the_environment_chip_a_branch_ending_too_late_leaves_no_slot()
+    {
+        Rectangle environment = new(843, 1495, 110, 40);
+        // the branch chip ends at 1238: 1248 .. 1366 = 118 px < 120
+        List<FooterElement> tooLate = RunningSession19(environment, new Rectangle(958, 1495, 280, 40));
+        // two pixels earlier it is wide enough: 1246 .. 1366 = 120 px
+        List<FooterElement> justInTime = RunningSession19(environment, new Rectangle(958, 1495, 278, 40));
+
+        Assert.Null(FooterLocator.FindSlot(tooLate));
+        Assert.Equal(new Rectangle(1246, 1495, 120, 40), FooterLocator.FindSlot(justInTime));
+    }
+
+    [Theory]
+    [InlineData("Permissions: Bypass permissions")]
+    [InlineData("Environment: Local")]
+    [InlineData("Runs on: Local")]
+    public void The_new_session_composers_chip_names_count_only_while_no_session_is_shown(string name)
+    {
+        List<FooterElement> noSession = RunningSession6();
+        noSession[3] = Chip(name, new Rectangle(2257, 1495, 221, 40));
+        var shown = new List<FooterElement>(noSession) { ShellDocument(), SessionDocument() };
+
+        Assert.Null(FooterLocator.FindSlot(noSession));
+        Assert.Equal(new Rectangle(693, 1495, 2073 - 200 - 693, 40), FooterLocator.FindSlot(shown));
+    }
+
     [Fact]
     public void The_sidebar_buttons_on_the_same_row_are_not_the_anchor()
     {
@@ -286,13 +354,14 @@ public sealed class FooterLocatorTests
     public void A_session_shown_without_a_footer_slot_is_reported_with_the_model_chips_row()
     {
         List<FooterElement> elements = ShownSession();
-        elements[4] = Button("Permissions: Bypass permissions", ModeChip); // a renamed mode chip: the row reads as the composer
+        elements[4] = Button("Permissions: Bypass permissions", ModeChip); // a renamed mode chip: with a session shown just a chip
+        elements[5] = Button("Model: Fable 5.1", new Rectangle(1328, 1493, 104, 40)); // close after it: 989 + 20 .. 1328 - 200 leaves no room
 
         string? report = FooterLocator.Report(elements, FooterLocator.FindSlot(elements), FooterLocator.ShownSessionId(elements), false);
 
         Assert.NotNull(report);
         Assert.StartsWith("app 2.37337.1.0: a session is shown but no footer slot was found; buttons on the model chip's row: ", report);
-        Assert.Contains("'Permissions: Bypass permissions' 770,1493 219x40 | 'Model: Fable 5.1' 1773,1493 104x40 | 'Effort: Max' 1883,1493 64x40", report);
+        Assert.Contains("'Permissions: Bypass permissions' 770,1493 219x40 | 'Model: Fable 5.1' 1328,1493 104x40 | 'Effort: Max' 1883,1493 64x40", report);
         Assert.Contains("'Usage: 57% of session limit, Resets in 2…' 1954,1493 40x40", report); // names cut to 40 characters
         Assert.DoesNotContain("Something above", report);
         Assert.DoesNotContain(SessionId, report);

@@ -24,6 +24,19 @@ public sealed class BarPainterTests
         return false;
     }
 
+    private static bool AnyInkInColumns(Bitmap b, int x0, int x1)
+    {
+        for (int y = 0; y < b.Height; y++)
+        {
+            if (AnyInk(b, x0, x1, y))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     [Fact]
     public void The_Aurora_gradient_runs_cyan_through_green_lime_yellow_and_orange_to_red()
     {
@@ -126,6 +139,22 @@ public sealed class BarPainterTests
 
         using var tiny = new Bitmap(4, 4, PixelFormat.Format32bppArgb);
         BarPainter.Render(tiny, Figures(500_000));
+    }
+
+    [Fact]
+    public void A_slot_too_narrow_for_all_the_texts_leaves_out_the_windows_size_and_holds_no_clipped_text()
+    {
+        // At 40 px "17%  174K / 1M" ends near 138 px: "174K" near 98, " / 1M" after it.
+        using var room = new Bitmap(154, 40, PixelFormat.Format32bppArgb);
+        BarPainter.Render(room, Figures(174_000));
+        using var narrow = new Bitmap(120, 40, PixelFormat.Format32bppArgb);
+        BarPainter.Render(narrow, Figures(174_000));
+
+        Assert.True(AnyInkInColumns(room, 0, 95), "154 px: the percentage and the used count");
+        Assert.True(AnyInkInColumns(room, 102, 140), "154 px: the window's size");
+        Assert.False(AnyInkInColumns(room, 144, 154), "154 px: no line after the texts");
+        Assert.True(AnyInkInColumns(narrow, 0, 95), "120 px: the percentage and the used count");
+        Assert.False(AnyInkInColumns(narrow, 102, 120), "120 px: no window's size, not even clipped");
     }
 
     [Fact]

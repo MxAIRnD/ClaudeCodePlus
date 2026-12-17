@@ -19,6 +19,9 @@ public enum ChipElementKind
 
     /// <summary>A document (one of the app's pages: its value is the page's URL, its name the page's title).</summary>
     Document,
+
+    /// <summary>A text input (the composer's prompt).</summary>
+    Edit,
 }
 
 /// <summary>

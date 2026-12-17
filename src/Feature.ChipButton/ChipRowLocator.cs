@@ -7,15 +7,20 @@ using System.Text.RegularExpressions;
 namespace Feature.ChipButton;
 
 /// <summary>
-/// Finds where the button goes, as plain functions over UI Automation snapshots. Two layouts of
-/// the Claude app's new-session composer are known. The older one draws a chip row —
+/// Finds where the button goes, as plain functions over UI Automation snapshots. Three layouts
+/// of the Claude app's new-session composer are known. The oldest draws a chip row —
 /// environment, folder, branch, the "worktree" box, the "Add another folder" button — and the
 /// button is placed right after its last chip (names read on app build 2.26454.2, 2026-10-08).
-/// The newer one (the "environments" start card, read on app build 2.37337.1, 2026-10-14) has
+/// The second (the "environments" start card, read on app build 2.37337.1, 2026-10-14) has
 /// no such row: the composer's bottom row starts with the environment chip ("Environment: AI")
-/// and the permissions chip, and the button is placed right after those. Either way at the same
-/// top and height. Names are the app's accessible names; they are a foreign contract and may
-/// change with an app update, which is what <see cref="Report"/> is for.
+/// and the permissions chip, and the button is placed right after those. The current one (read on
+/// app build 19.28495.1, 2026-12-17) names that chip "Runs on: Local" and fills the bottom row
+/// with the folder, branch, model and permission chips, so the button is placed on the prompt
+/// box's own button row above it, right after its "Add" button. Always at the anchor's top and
+/// height. On the same build a running session's footer has an "Environment: Local" chip, so the
+/// chip's name does not tell the two screens apart: the page's URL does, and a running session
+/// never gets the button. Names are the app's accessible names; they are a foreign contract and
+/// may change with an app update, which is what <see cref="Report"/> is for.
 /// </summary>
 public static class ChipRowLocator
 {
@@ -26,11 +31,20 @@ public static class ChipRowLocator
     public const string WorktreeName = "worktree";
 
     /// <summary>
-    /// Start of the accessible name of the newer layout's environment chip; the environment's
-    /// name follows ("Environment: AI"). Only the new-session composer has it: a running
-    /// session shows its environment in a side panel instead.
+    /// Start of the accessible name of the second layout's environment chip; the environment's
+    /// name follows ("Environment: AI"). On app build 19.28495.1 a running session's footer has
+    /// a chip of this name, and the new-session composer does not.
     /// </summary>
     public const string EnvironmentChipPrefix = "Environment: ";
+
+    /// <summary>
+    /// Start of the accessible name of the current layout's environment chip ("Runs on: Local"),
+    /// on the new-session screen only.
+    /// </summary>
+    public const string RunsOnChipPrefix = "Runs on: ";
+
+    /// <summary>Accessible name of the prompt box's first button (the plus).</summary>
+    public const string AddName = "Add";
 
     /// <summary>
     /// Start of the accessible name of the composer's model chip ("Model: Fable 5.1"), on the
@@ -42,7 +56,8 @@ public static class ChipRowLocator
     /// <summary>
     /// The page URL of a running session, as a regular expression: the app routes a session's
     /// page to <c>https://claude.ai/epitaxy/local_&lt;uuid&gt;</c> (read on app build
-    /// 2.37337.1, 2026-10-15). A document with such a URL means no chip row is expected.
+    /// 2.37337.1, 2026-10-15). A document with such a URL means no button: it belongs to the
+    /// new-session screen.
     /// </summary>
     public static readonly Regex SessionUrl = new(@"^https://claude\.ai/epitaxy/(local_[0-9a-f-]{36})$", RegexOptions.CultureInvariant);
 
@@ -52,26 +67,39 @@ public static class ChipRowLocator
     // A session id anywhere in a text, to cut it to its first 8 hex digits in a report.
     private static readonly Regex AnyLocalId = new(@"local_([0-9a-f]{8})[0-9a-f-]{28}", RegexOptions.CultureInvariant);
 
+    // How far above the "Runs on" chip the prompt box's "Add" button may start, in chip heights
+    // (72 px at a 46 px chip height on app build 19.28495.1).
+    private const int MaxAddRiseInHeights = 3;
+
     private const int MaxNameInReport = 40;
     private const int MaxUrlInReport = 120;
 
     /// <summary>
     /// The rectangle the button is placed after, or <c>null</c> when no new-session composer is
-    /// visible. Only drawn elements count (not off screen, non-empty bounds). First choice: the
-    /// <see cref="AddFolderName"/> button (the lowest one if there are several). Else the
-    /// <see cref="WorktreeName"/> check box, joined with a <see cref="WorktreeName"/> text label
-    /// on its row to its right (row = vertical centres closer than the box's height). Else the
-    /// environment chip (a button whose name starts with <see cref="EnvironmentChipPrefix"/>,
-    /// the lowest one if there are several), joined with the buttons that follow it on its row,
-    /// each starting at most one chip height after the previous one ends. Names ignore case;
-    /// the first two match exactly. Throws <see cref="ArgumentNullException"/> for null.
+    /// visible: always null while a running session is shown (a document whose value matches
+    /// <see cref="SessionUrl"/>). Only drawn elements count (not off screen, non-empty bounds).
+    /// First choice: the <see cref="AddFolderName"/> button (the lowest one if there are
+    /// several). Else the <see cref="WorktreeName"/> check box, joined with a
+    /// <see cref="WorktreeName"/> text label on its row to its right (row = vertical centres
+    /// closer than the box's height). Else, with a <see cref="RunsOnChipPrefix"/> chip (the
+    /// lowest one if there are several), the prompt box's <see cref="AddName"/> button: the
+    /// lowest one that ends above the chip, starts at most three chip heights above it and not
+    /// right of it. Else that chip, or without one the <see cref="EnvironmentChipPrefix"/> chip
+    /// (the lowest one if there are several), joined with the buttons that follow it on its row,
+    /// each starting at most one chip height after the previous one ends. Names ignore case; all
+    /// but the two prefixes match exactly. Throws <see cref="ArgumentNullException"/> for null.
     /// </summary>
     public static Rectangle? FindAnchor(IReadOnlyList<ChipElement> elements)
     {
         ArgumentNullException.ThrowIfNull(elements);
+        if (ShowsSession(elements))
+        {
+            return null;
+        }
 
         Rectangle? addFolder = null;
         Rectangle? box = null;
+        Rectangle? runsOn = null;
         Rectangle? environment = null;
         foreach (ChipElement e in elements)
         {
@@ -90,6 +118,11 @@ public static class ChipRowLocator
             {
                 box = e.Bounds;
             }
+            else if (e.Kind == ChipElementKind.Button && StartsWith(e, RunsOnChipPrefix)
+                && (runsOn is null || e.Bounds.Y > runsOn.Value.Y))
+            {
+                runsOn = e.Bounds;
+            }
             else if (e.Kind == ChipElementKind.Button && StartsWith(e, EnvironmentChipPrefix)
                 && (environment is null || e.Bounds.Y > environment.Value.Y))
             {
@@ -104,6 +137,11 @@ public static class ChipRowLocator
 
         if (box is null)
         {
+            if (runsOn is not null)
+            {
+                return AddButtonAbove(runsOn.Value, elements) ?? JoinRow(runsOn.Value, elements);
+            }
+
             return environment is null ? null : JoinRow(environment.Value, elements);
         }
 
@@ -135,10 +173,11 @@ public static class ChipRowLocator
     }
 
     /// <summary>
-    /// Whether a button at <paramref name="bounds"/> would cover one of the app's own buttons: a
-    /// drawn button that overlaps <paramref name="bounds"/> but not <paramref name="anchor"/>
-    /// (the anchor's own chips, and anything around them, are not in the way). The button is
-    /// hidden then; a narrow window can leave no room before the composer's right-hand chips.
+    /// Whether a button at <paramref name="bounds"/> would cover one of the app's own buttons or
+    /// the prompt's text: a drawn button or text input that overlaps <paramref name="bounds"/>
+    /// but not <paramref name="anchor"/> (the anchor's own chips, and anything around them, are
+    /// not in the way). The button is hidden then; a narrow window can leave no room before the
+    /// composer's right-hand chips, and a one-line prompt box has its text on the button row.
     /// Edges that only touch do not overlap. Throws <see cref="ArgumentNullException"/> for null.
     /// </summary>
     public static bool Collides(Rectangle bounds, Rectangle anchor, IReadOnlyList<ChipElement> elements)
@@ -147,7 +186,7 @@ public static class ChipRowLocator
 
         foreach (ChipElement e in elements)
         {
-            if (IsDrawn(e) && e.Kind == ChipElementKind.Button
+            if (IsDrawn(e) && e.Kind is ChipElementKind.Button or ChipElementKind.Edit
                 && e.Bounds.IntersectsWith(bounds) && !e.Bounds.IntersectsWith(anchor))
             {
                 return true;
@@ -191,34 +230,66 @@ public static class ChipRowLocator
     /// or no composer on screen (no drawn button named with <see cref="ModelChipPrefix"/>: a
     /// settings page, say). The line has the app version, each document's name length and URL
     /// (a session id cut to its first 8 hex digits, a URL to 120 characters) and the drawn
-    /// buttons on the lowest row (names cut to 40 characters, bounds). Throws
-    /// <see cref="ArgumentNullException"/> for null.
+    /// buttons on the lowest model chip's row (names cut to 40 characters, bounds): the
+    /// new-session composer can stand in the middle of the page, above the sidebar's last row.
+    /// Throws <see cref="ArgumentNullException"/> for null.
     /// </summary>
     public static string? Report(IReadOnlyList<ChipElement> elements, Rectangle? anchor)
     {
         ArgumentNullException.ThrowIfNull(elements);
-        if (elements.Count == 0 || anchor is not null)
+        if (elements.Count == 0 || anchor is not null || ShowsSession(elements))
         {
             return null;
         }
 
-        bool composer = false;
+        Rectangle? model = null;
+        foreach (ChipElement e in elements)
+        {
+            if (IsDrawn(e) && e.Kind == ChipElementKind.Button && StartsWith(e, ModelChipPrefix)
+                && (model is null || e.Bounds.Y > model.Value.Y))
+            {
+                model = e.Bounds;
+            }
+        }
+
+        if (model is null)
+        {
+            return null;
+        }
+
+        return $"app {AppVersion(elements) ?? "unknown"}: a composer but no chip-row anchor; documents: {DescribeDocuments(elements)}; buttons on the model chip's row: {DescribeRow(model.Value, elements)}";
+    }
+
+    // Whether the page in the window is a running session's: a document with a session page URL.
+    private static bool ShowsSession(IReadOnlyList<ChipElement> elements)
+    {
         foreach (ChipElement e in elements)
         {
             if (e.Kind == ChipElementKind.Document && e.Value is not null && SessionUrl.IsMatch(e.Value))
             {
-                return null;
+                return true;
             }
-
-            composer |= IsDrawn(e) && e.Kind == ChipElementKind.Button && StartsWith(e, ModelChipPrefix);
         }
 
-        if (!composer)
+        return false;
+    }
+
+    // The prompt box's "Add" button over the chip: the lowest drawn one that ends above the chip,
+    // starts at most MaxAddRiseInHeights chip heights above it and not right of it; null when none.
+    private static Rectangle? AddButtonAbove(Rectangle chip, IReadOnlyList<ChipElement> elements)
+    {
+        Rectangle? add = null;
+        foreach (ChipElement e in elements)
         {
-            return null;
+            if (IsDrawn(e) && e.Kind == ChipElementKind.Button && Is(e, AddName)
+                && e.Bounds.Bottom <= chip.Top && chip.Top - e.Bounds.Top <= chip.Height * MaxAddRiseInHeights
+                && e.Bounds.Left <= chip.Left && (add is null || e.Bounds.Y > add.Value.Y))
+            {
+                add = e.Bounds;
+            }
         }
 
-        return $"app {AppVersion(elements) ?? "unknown"}: a composer but no chip-row anchor; documents: {DescribeDocuments(elements)}; buttons on the lowest row: {DescribeLowestRow(elements)}";
+        return add;
     }
 
     // The chip joined with the buttons that follow it on its row: each starts at or after the
@@ -246,28 +317,14 @@ public static class ChipRowLocator
         return row;
     }
 
-    // The drawn buttons on the lowest row (the row of the button that ends lowest; a row's
-    // buttons have vertical centres closer to its than its height): 'name' x,y wxh, left to right.
-    private static string DescribeLowestRow(IReadOnlyList<ChipElement> elements)
+    // The drawn buttons on the chip's row, the chip included (their vertical centres are closer to
+    // the chip's than its height): 'name' x,y wxh, left to right.
+    private static string DescribeRow(Rectangle chip, IReadOnlyList<ChipElement> elements)
     {
-        Rectangle? lowest = null;
-        foreach (ChipElement e in elements)
-        {
-            if (IsDrawn(e) && e.Kind == ChipElementKind.Button && (lowest is null || e.Bounds.Bottom > lowest.Value.Bottom))
-            {
-                lowest = e.Bounds;
-            }
-        }
-
-        if (lowest is null)
-        {
-            return "none";
-        }
-
         var row = new List<ChipElement>();
         foreach (ChipElement e in elements)
         {
-            if (IsDrawn(e) && e.Kind == ChipElementKind.Button && Math.Abs(CenterY(e.Bounds) - CenterY(lowest.Value)) < lowest.Value.Height)
+            if (IsDrawn(e) && e.Kind == ChipElementKind.Button && Math.Abs(CenterY(e.Bounds) - CenterY(chip)) < chip.Height)
             {
                 row.Add(e);
             }

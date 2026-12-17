@@ -3,11 +3,11 @@
 An **"All projects"** button and a **context-usage line** for the Claude desktop app on Windows.
 
 The Code tab's new-session folder menu lists only the **8 most recent** folders. That limit is
-built into the app, with no setting to change it. Claude Code Plus adds a small button right
-after the new-session chip row (environment · folder · branch · worktree · add-folder). A click
-opens a searchable list of **every** project folder you have used with Claude, most recent first.
-Pick one (Enter or double-click) and it opens as a new Code session in that folder, through the
-app's own `claude://code/new?folder=` link.
+built into the app, with no setting to change it. Claude Code Plus adds a small button to the
+new-session screen, next to the prompt box's "+" button. A click opens a searchable list of
+**every** project folder you have used with Claude, most recent first. Pick one (Enter or
+double-click) and it opens as a new Code session in that folder, through the app's own
+`claude://code/new?folder=` link.
 
 ![The "All projects" button after the new-session chips "This computer" and "ClaudeCodePlus"](docs/all-projects-button.png)
 
@@ -21,25 +21,28 @@ app's own `claude://code/new?folder=` link.
   size or write time changed. One scan runs when the button starts, so the first press is quick
   too. Nothing is written to disk for this.
 - **How the button finds its place.** Windows UI Automation reads the foreground Claude window.
-  In the newer layout (the "environments" start card) the button sits after the composer's
-  environment and permissions chips ("Environment: …", "Permissions: …"); in the older one,
-  after the chip named "Add another folder". It shows only while the new-session screen is in
-  front, hides rather than cover one of the app's buttons, and never takes the focus.
+  The new-session screen is the one with a "Runs on: …" chip under the prompt box; the button
+  sits inside the box, after its "Add" ("+") button, where there is room whatever the folder and
+  the branch are called. In the two older layouts it sits after the composer's environment and
+  permissions chips ("Environment: …", "Permissions: …"), or after the chip named "Add another
+  folder". A running session, told by the page's URL, never gets the button. It hides rather
+  than cover one of the app's buttons or the prompt's text, and never takes the focus.
 - **Exit.** Right-click the button and choose "Exit" to remove it until the next sign-in.
 
 ## The context line
 ![The context line in a session's prompt footer: "46%  457K / 1M", the gradient line with its knob, then the model chip](docs/context-line.png)
 
-A running session's prompt footer (the row under the prompt box: "Fable 5.2 · Extra  Bypass
-permissions …") gets a thin gradient line in its free room, from the row's left edge to the
-model chip: the used part of the context window, sky blue at the window's start through green, lime,
-gold and orange to red at its end (so the color at the line's tip reads the level), the rest of
-the window as the same gradient faintly, a white knob at the tip, a faint tick where
+A running session's prompt footer (the row under the prompt box: folder, environment and branch,
+then "Fable 5.2 Extra  Bypass permissions …") gets a thin gradient line in its free room, from
+the branch chip to the model chip: the used part of the context window, sky blue at the window's
+start through green, lime, gold and orange to red at its end (so the color at the line's tip
+reads the level), the rest of the window as the same gradient faintly, a white knob at the tip, a faint tick where
 auto-compaction runs, and the percentage and the counts ("37%  370K / 1M") before it. It takes
-no height of its own. It ends five chip heights before the model chip: while the app listens to
-dictation it draws its level marks there, and the line stops about a quarter of a chip height
-before the first one. The schemes and track variants are `BarStyle` presets; the one drawn is
-`BarStyle.Default`.
+no height of its own. The room depends on the folder's and the branch's names: with less of it
+the line gets shorter, then only the figures show, and with a long branch name nothing does. On
+the older builds without the environment chip the line ends five chip heights before the model
+chip, where the app draws its level marks while it listens to dictation. The schemes and track
+variants are `BarStyle` presets; the one drawn is `BarStyle.Default`.
 
 Two parts make it:
 
@@ -163,9 +166,11 @@ redirects `%APPDATA%` writes into a private store, so the shortcut would not rea
 | `docs/` | the README's screenshots |
 
 ## Caveat
-The button depends on the app's accessible names: "Environment: …" (checked on Claude desktop
-2.37337.1, 2026-10-14) and, for the older layout, "Add another folder" and "worktree" (checked
-on 2.26454.2). If an app update renames them, the button stops appearing until
+The button depends on the app's accessible names: "Runs on: …" and "Add" (checked on Claude
+desktop 19.28495.1, 2026-12-17) and, for the older layouts, "Environment: …" (2.37337.1,
+2026-10-14), "Add another folder" and "worktree" (2.26454.2). The app's page is not tied to its
+installed version: between 2026-12-14 and 2026-12-16 the footer's chips changed while the version
+stayed 19.9903.1. If an app update renames them, the button stops appearing until
 `ChipRowLocator`'s constants are updated; the diagnostics file then says what the app showed
 instead. The context line depends on the footer's "Model: …" chip and on the session page's
 URL route `https://claude.ai/epitaxy/local_<uuid>` (both checked on 2.37337.1, 2026-10-15) the

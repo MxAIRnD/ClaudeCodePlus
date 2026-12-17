@@ -47,7 +47,8 @@ public static class BarPainter
     /// Draws <paramref name="figures"/> into <paramref name="target"/> (32-bit ARGB; cleared to
     /// transparent first) in <paramref name="style"/> (the <see cref="BarStyle.Default"/> when
     /// null): the texts at the left, the line over the rest; a slot too narrow for a line after
-    /// the texts gets the texts alone. Throws <see cref="ArgumentNullException"/>.
+    /// the texts gets the texts alone, and one too narrow for all of them goes without the
+    /// window's size (" / 1M"). Throws <see cref="ArgumentNullException"/>.
     /// </summary>
     public static void Render(Bitmap target, ContextFigures figures, BarStyle? style = null)
     {
@@ -83,7 +84,10 @@ public static class BarPainter
         {
             float x = pad + percentSize.Width + gap;
             g.DrawString(used, bold, ink, x, (h - usedSize.Height) / 2f, format);
-            g.DrawString(window, regular, ink, x + usedSize.Width, (h - windowSize.Height) / 2f, format);
+            if (x + usedSize.Width + windowSize.Width <= w)
+            {
+                g.DrawString(window, regular, ink, x + usedSize.Width, (h - windowSize.Height) / 2f, format);
+            }
         }
 
         float x0 = pad + percentSize.Width + gap + usedSize.Width + windowSize.Width + (h / 2f);
