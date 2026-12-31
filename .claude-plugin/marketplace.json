@@ -1,5 +1,8 @@
 {
   "name": "claude-code-plus",
   "owner": { "name": "Maksym Ivanyuk" },
-  "plugins": [{ "name": "context-bar", "source": "./mods/context-bar" }]
+  "plugins": [
+    { "name": "context-bar", "source": "./mods/context-bar" },
+    { "name": "subagents-feed", "source": "./mods/subagents-feed" }
+  ]
 }

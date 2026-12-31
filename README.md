@@ -1,6 +1,7 @@
 # Claude Code Plus
 
-An **"All projects"** button and a **context-usage line** for the Claude desktop app on Windows.
+An **"All projects"** button, a **context-usage line** and a **subagents window** for the Claude
+desktop app on Windows.
 
 The Code tab's new-session folder menu lists only the **8 most recent** folders. That limit is
 built into the app, with no setting to change it. Claude Code Plus adds a small button to the
@@ -104,6 +105,99 @@ change, once the state has held for about five seconds, goes to
 the same page documents and of the newest session record, for a bug report (it prints no
 titles, and ids cut short).
 
+## The subagents window
+A small always-on-top window that lists the subagents of **every** session in one column,
+running and finished, with their full titles. The app's own Background tasks pane shows one
+session at a time and cuts long names.
+
+```
+Subagents: 2 running, 1 finished
+--------------------------------------------------
+Review of the delegate skill for Neon
+  ● Code review of the launcher and the transport layer      [Stop]
+    Opus 5.6 · high · 4m 12s · 84K tokens · about $0.42
+    Reading launcher.ts
+  ● Test suite run                                           [Stop]
+    Opus 5.6 · medium · 1m 05s · 31K tokens
+NVIDIA App and SSD wear
+  ✓ Driver history check
+    Opus 5.6 · high · 6m 40s · 120K tokens · about $0.61
+    The fault is fixed in 621.47
+```
+
+Two parts make it, as for the context line:
+
+- **The mod** (`mods/subagents-feed`, a Claude Code plugin) runs inside each session and draws
+  nothing. Every two seconds it reads the engine's own list of the session's agents, keeps what
+  it saw (the engine forgets a finished agent after a while) and writes it to
+  `~\.claude\subagents-feed\<session>.json`, named like the context-bar file by the desktop
+  app's id of the session (`local_<uuid>`), so `/clear`, `/resume` and `/branch` keep the list.
+  A workflow script's agents are in no list; the mod follows them by their events. It writes at
+  once when an agent appears or ends, at most every five seconds for moving figures, and at
+  least every fifteen seconds while an agent runs. A session that never ran a subagent writes
+  no file. `/subagents-feed` prints the counts and the file.
+- **The window** (`src/Feature.Subagents`, part of `ClaudeCodePlus.exe --button`) reads those
+  files every second and draws them: sessions with a running agent first; under each session
+  the running agents, then the finished ones, the latest on top. An agent takes two or three
+  lines: the title, wrapped and never cut; then model, effort, time, tokens and the engine's
+  cost estimate (list prices, not a bill); then what it is doing, or the first line of its
+  answer. The session's name is its title in the app, read from the desktop session store.
+
+What the window does:
+
+- **A click on a session's name** opens that session in the app, through the app's own link
+  `claude://claude.ai/epitaxy/local_<uuid>`.
+- **Stop**, pressed twice ("Stop", then "Sure?"), leaves an empty file
+  `~\.claude\subagents-feed\stop\<session>\<agent id>`; the session's mod finds it within two
+  seconds, stops that agent through the engine's TaskStop and removes the file. A workflow's
+  agents have no Stop.
+- **Amber** marks an agent that wants a look: it waits (for a permission or an answer), its
+  figures have not moved for three minutes ("quiet 4m 12s"), or its session's file has not been
+  written for a minute while it ran ("session not responding": the session is gone or hangs).
+- **The title bar** is the summary ("Subagents: 2 running, 5 finished"); a double-click on it
+  collapses the window to that line and expands it again. Drag it to move the window, drag an
+  edge to resize it.
+- **Right-click** for "Clear finished" (hides the agents that have ended by then; the mod's
+  files stay as they are), "Collapse" and "Hide until the next subagent starts" (the close
+  button does this one too), and for the window's mode: "Float", "Dock right", "Dock left". The
+  mode in force is marked.
+- A finished agent is shown for 24 hours. With nothing to show the window hides itself. Its
+  place, size, state and mode are kept in
+  `%LOCALAPPDATA%\ClaudeCodePlus\subagents-window.json`.
+
+**As a sidebar.** "Dock right" or "Dock left" makes the window a strip at that edge of the
+monitor it is on, from the top of the screen to the taskbar. The strip's space is its own, as the
+taskbar's is: other windows maximize beside it, not under it. Everything above works the same in
+it. What differs:
+
+- **The top line** is the summary, in place of the title bar.
+- **The width** is changed by dragging the strip's inner edge, from 220 pixels (at 100% scale) to
+  half the monitor. The other windows make room when the edge is let go. The first strip is as
+  wide as the window was; after that the strip's own width is kept.
+- **It stays.** Other windows never jump because agents come and go: with nothing to show the
+  strip says "No subagents" and keeps its place. So the menu has no "Collapse" and no "Hide"
+  while docked, there is no close button, and Alt+F4 does nothing. "Float" is the way out: it
+  brings the window back to the place and size it had, and it hides again when it is empty.
+- **A full-screen program** on the same monitor covers the strip until it closes.
+- **The space comes back** at once on "Float" and on the button's "Exit". When the process is
+  killed (the installer does that) or crashes, Windows gives it back by itself, in under a second
+  in every try on build 26300, 2026-12-31. The strip follows a change of the taskbar, the
+  resolution or the scale, and takes its place again when Explorer restarts. With its monitor
+  gone it moves to the nearest one left.
+
+The strip is a window of its own at the edge of the screen (a Windows "app bar"), not a pane
+inside the Claude app: a pane there belongs to one session and closes when another is opened.
+
+Install the mod like the other one, from a terminal:
+
+```
+claude plugin marketplace update claude-code-plus
+claude plugin install subagents-feed@claude-code-plus
+```
+
+A session that started before the install publishes nothing until `/reload-plugins` is typed in
+its own prompt box; `/subagents-feed` answering there means the mod is loaded.
+
 ## Requirements
 Windows 10/11, the Claude desktop app, and any .NET SDK from 8 up to build: `global.json`
 accepts 8.0.100 or newer and takes the newest SDK installed, and the language is pinned to C# 12
@@ -122,11 +216,13 @@ dotnet test ClaudeCodePlus.slnx
 command, since both sit in the root. The installer publishes the project file directly and works
 with either SDK.
 
-The mod's tests run against the engine itself:
+The mods' tests run against the engine itself:
 
 ```
 claude plugin validate mods\context-bar
 claude plugin test mods\context-bar
+claude plugin validate mods\subagents-feed
+claude plugin test mods\subagents-feed
 ```
 
 ## Install
@@ -156,6 +252,8 @@ redirects `%APPDATA%` writes into a private store, so the shortcut would not rea
 | `src/Feature.ChipButton` | the button: placement by UI Automation, the always-on-top window, its diagnostics |
 | `src/Feature.ContextBar` | the context line: footer placement and the shown session's id by UI Automation, the figures file, the layered window, its diagnostics |
 | `mods/context-bar` | the Claude Code mod that publishes each session's context figures |
+| `src/Feature.Subagents` | the subagents window: the feed files, the sessions' titles, the column and its always-on-top window, floating or docked to a screen edge, the stop requests |
+| `mods/subagents-feed` | the Claude Code mod that publishes each session's subagents and serves the stop requests |
 | `src/Feature.Picker` | the list window: search, Up/Down, Enter / double-click opens |
 | `src/Feature.Catalog` | reads the project folders from Claude's local data, merged and ranked |
 | `src/Feature.DeepLink` | builds the `claude://code/new?folder=` link and opens it |

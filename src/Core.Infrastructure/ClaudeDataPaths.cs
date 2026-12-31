@@ -24,6 +24,13 @@ internal static class ClaudeDataPaths
     /// </summary>
     internal static string ContextBarRoot() => Path.Combine(ConfigRoot(), "context-bar");
 
+    /// <summary>
+    /// Where the subagents-feed mod publishes each session's subagents:
+    /// <c>%CLAUDE_CONFIG_DIR%\subagents-feed</c> when the variable is set and non-empty, otherwise
+    /// <c>%USERPROFILE%\.claude\subagents-feed</c>.
+    /// </summary>
+    internal static string SubagentsFeedRoot() => Path.Combine(ConfigRoot(), "subagents-feed");
+
     // Claude Code's configuration directory: %CLAUDE_CONFIG_DIR%, else %USERPROFILE%\.claude.
     private static string ConfigRoot()
     {

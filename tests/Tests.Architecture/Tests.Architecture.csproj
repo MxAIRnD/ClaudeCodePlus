@@ -16,6 +16,7 @@
     <ProjectReference Include="..\..\src\Feature.ContextBar\Feature.ContextBar.csproj" />
     <ProjectReference Include="..\..\src\Feature.DeepLink\Feature.DeepLink.csproj" />
     <ProjectReference Include="..\..\src\Feature.Picker\Feature.Picker.csproj" />
+    <ProjectReference Include="..\..\src\Feature.Subagents\Feature.Subagents.csproj" />
     <ProjectReference Include="..\..\src\Core.Infrastructure\Core.Infrastructure.csproj" />
   </ItemGroup>
 

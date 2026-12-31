@@ -1,0 +1,5 @@
+{
+  "name": "subagents-feed",
+  "version": "0.1.1",
+  "description": "Publishes this session's running and finished subagents for the Claude Code Plus subagents window."
+}

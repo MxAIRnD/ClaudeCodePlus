@@ -7,6 +7,7 @@ using Feature.ChipButton;
 using Feature.ContextBar;
 using Feature.DeepLink;
 using Feature.Picker;
+using Feature.Subagents;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Core.Infrastructure;
@@ -21,9 +22,11 @@ public static class LauncherComposition
 
     /// <summary>
     /// Composes the launcher and runs the picker window until it closes. Options: the desktop
-    /// session store under <c>%APPDATA%</c>, the projects folder and the context-bar figures
-    /// folder under <c>%USERPROFILE%\.claude</c> (or <c>%CLAUDE_CONFIG_DIR%</c>), the diagnostics
-    /// file <c>%LOCALAPPDATA%\ClaudeCodePlus\diagnostics.log</c>, every noise switch at its
+    /// session store under <c>%APPDATA%</c>, the projects folder, the context-bar figures folder
+    /// and the subagents-feed folder under <c>%USERPROFILE%\.claude</c> (or
+    /// <c>%CLAUDE_CONFIG_DIR%</c>), the diagnostics file
+    /// <c>%LOCALAPPDATA%\ClaudeCodePlus\diagnostics.log</c> and the subagents window's settings
+    /// <c>%LOCALAPPDATA%\ClaudeCodePlus\subagents-window.json</c>, every noise switch at its
     /// default (hidden). Call once, from a thread marked <c>[STAThread]</c>, after WinForms
     /// initialization.
     /// </summary>
@@ -39,7 +42,8 @@ public static class LauncherComposition
     /// button — one per sign-in session; a second start returns at once — whose press opens the
     /// picker (or brings an open one to the front) and whose "Exit" ends it, together with the
     /// context line in the prompt footer of a running session (<see cref="ContextBarForm"/>,
-    /// ended with the button); it lists the catalog once at start, in the background, so that
+    /// ended with the button) and the subagents window (<see cref="SubagentsForm"/>, ended with
+    /// the button too); it lists the catalog once at start, in the background, so that
     /// the first press is quick too; otherwise exactly <see cref="Run()"/>. Same threading rules
     /// as <see cref="Run()"/>. Throws <see cref="ArgumentNullException"/> for null.
     /// </summary>
@@ -83,6 +87,9 @@ public static class LauncherComposition
         using ContextBarForm bar = provider.GetRequiredService<ContextBarForm>();
         bar.StartWatching();
 
+        using SubagentsForm subagents = provider.GetRequiredService<SubagentsForm>();
+        subagents.StartWatching();
+
         // Fill the catalog's memo now, in the background: the first press then lists from memory.
         _ = provider.GetRequiredService<IProjectCatalog>().ListAsync();
         Application.Run(new ApplicationContext());
@@ -98,12 +105,19 @@ public static class LauncherComposition
         };
 
         // One diagnostics file for the button and the line, each writing once per change.
-        string diagnosticsFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClaudeCodePlus", "diagnostics.log");
+        string ownFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClaudeCodePlus");
+        string diagnosticsFile = Path.Combine(ownFolder, "diagnostics.log");
         var buttonOptions = new ChipButtonOptions { DiagnosticsFile = diagnosticsFile };
         var barOptions = new ContextBarOptions
         {
             FiguresRoot = ClaudeDataPaths.ContextBarRoot(),
             DiagnosticsFile = diagnosticsFile,
+        };
+        var subagentsOptions = new SubagentsOptions
+        {
+            FeedRoot = ClaudeDataPaths.SubagentsFeedRoot(),
+            DesktopSessionsRoot = ClaudeDataPaths.DesktopSessionsRoot(),
+            SettingsFile = Path.Combine(ownFolder, "subagents-window.json"),
         };
 
         return new ServiceCollection()
@@ -112,6 +126,7 @@ public static class LauncherComposition
             .AddPicker()
             .AddChipButton(buttonOptions)
             .AddContextBar(barOptions)
+            .AddSubagents(subagentsOptions)
             .BuildServiceProvider();
     }
 }

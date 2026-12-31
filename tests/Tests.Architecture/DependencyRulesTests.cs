@@ -23,6 +23,7 @@ public class DependencyRulesTests
         "Feature.ContextBar",
         "Feature.DeepLink",
         "Feature.Picker",
+        "Feature.Subagents",
         "Core.Infrastructure",
     };
 
@@ -35,7 +36,8 @@ public class DependencyRulesTests
         ["Feature.ContextBar"] = Array.Empty<string>(),
         ["Feature.DeepLink"] = Array.Empty<string>(),
         ["Feature.Picker"] = new[] { "Feature.Catalog", "Feature.DeepLink" },
-        ["Core.Infrastructure"] = new[] { "Feature.Catalog", "Feature.ChipButton", "Feature.ContextBar", "Feature.DeepLink", "Feature.Picker" },
+        ["Feature.Subagents"] = Array.Empty<string>(),
+        ["Core.Infrastructure"] = new[] { "Feature.Catalog", "Feature.ChipButton", "Feature.ContextBar", "Feature.DeepLink", "Feature.Picker", "Feature.Subagents" },
     };
 
     [Fact]

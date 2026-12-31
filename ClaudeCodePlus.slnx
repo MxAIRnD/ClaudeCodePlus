@@ -7,6 +7,7 @@
     <Project Path="src/Feature.ContextBar/Feature.ContextBar.csproj" />
     <Project Path="src/Feature.DeepLink/Feature.DeepLink.csproj" />
     <Project Path="src/Feature.Picker/Feature.Picker.csproj" />
+    <Project Path="src/Feature.Subagents/Feature.Subagents.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Feature.Catalog.Tests/Feature.Catalog.Tests.csproj" />
@@ -14,6 +15,7 @@
     <Project Path="tests/Feature.ContextBar.Tests/Feature.ContextBar.Tests.csproj" />
     <Project Path="tests/Feature.DeepLink.Tests/Feature.DeepLink.Tests.csproj" />
     <Project Path="tests/Feature.Picker.Tests/Feature.Picker.Tests.csproj" />
+    <Project Path="tests/Feature.Subagents.Tests/Feature.Subagents.Tests.csproj" />
     <Project Path="tests/Tests.Flows/Tests.Flows.csproj" />
     <Project Path="tests/Tests.Architecture/Tests.Architecture.csproj" />
   </Folder>
