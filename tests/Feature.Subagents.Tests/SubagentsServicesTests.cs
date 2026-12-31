@@ -1,4 +1,5 @@
 using System;
+using System.Drawing;
 using System.IO;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -30,6 +31,8 @@ public sealed class SubagentsServicesTests
     [Theory]
     [InlineData(WindowMode.DockRight)]
     [InlineData(WindowMode.DockLeft)]
+    [InlineData(WindowMode.DockClaudeRight)]
+    [InlineData(WindowMode.DockClaudeLeft)]
     public void A_window_kept_docked_is_constructed_hidden_and_without_a_handle(WindowMode mode)
     {
         string file = Path.Combine(TestFolder.Create(), "subagents-window.json");
@@ -38,6 +41,40 @@ public sealed class SubagentsServicesTests
         using var window = new SubagentsForm(new SubagentsOptions { FeedRoot = null, DesktopSessionsRoot = null, SettingsFile = file });
 
         Assert.False(window.Visible);
+        Assert.False(window.IsHandleCreated);
+    }
+
+    [Theory]
+    [InlineData(WindowMode.Float, true)]
+    [InlineData(WindowMode.DockRight, true)]
+    [InlineData(WindowMode.DockLeft, true)]
+    [InlineData(WindowMode.DockClaudeRight, false)]
+    [InlineData(WindowMode.DockClaudeLeft, false)]
+    public void Only_a_window_kept_docked_to_Claude_is_not_on_top_of_the_others(WindowMode mode, bool isTopMost)
+    {
+        string file = Path.Combine(TestFolder.Create(), "subagents-window.json");
+        Assert.True((WindowSettings.Default with { Mode = mode, DockWidth = 300 }).Save(file));
+
+        using var window = new SubagentsForm(new SubagentsOptions { FeedRoot = null, DesktopSessionsRoot = null, SettingsFile = file });
+
+        Assert.Equal(isTopMost, window.TopMost);
+    }
+
+    [Theory]
+    [InlineData(FontSize.Small)]
+    [InlineData(FontSize.Medium)]
+    [InlineData(FontSize.Large)]
+    [InlineData(FontSize.ExtraLarge)]
+    public void A_window_starts_with_the_font_size_kept(FontSize size)
+    {
+        string file = Path.Combine(TestFolder.Create(), "subagents-window.json");
+        Assert.True((WindowSettings.Default with { FontSize = size }).Save(file));
+
+        using var window = new SubagentsForm(new SubagentsOptions { FeedRoot = null, DesktopSessionsRoot = null, SettingsFile = file });
+
+        Font system = SystemFonts.MessageBoxFont!;
+        Assert.Equal(system.FontFamily.Name, window.Font.FontFamily.Name);
+        Assert.Equal(BoardFont.Points(size, system.SizeInPoints, 96, 96), window.Font.SizeInPoints);
         Assert.False(window.IsHandleCreated);
     }
 

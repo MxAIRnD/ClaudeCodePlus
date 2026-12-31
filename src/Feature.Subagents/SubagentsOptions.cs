@@ -22,7 +22,7 @@ public sealed class SubagentsOptions
     /// <summary>
     /// The window's own settings file (<see cref="WindowSettings"/>): its place, its size,
     /// whether it is collapsed, when "Clear finished" was last pressed, whether it is docked and
-    /// how wide. Null: nothing is kept between starts.
+    /// how wide, and the size of its text. Null: nothing is kept between starts.
     /// </summary>
     public string? SettingsFile { get; init; }
 }

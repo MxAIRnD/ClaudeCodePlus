@@ -99,6 +99,38 @@ public static class BoardText
     public static string Cost(double usd) =>
         "about $" + Math.Max(0, usd).ToString("0.00", CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// The line that stands for a session's finished agents: <c>3 finished</c>, and with failed
+    /// ones among them <c>3 finished (1 failed)</c>, with a no-break space inside the brackets.
+    /// </summary>
+    public static string FinishedCount(int finished, int failed) => failed > 0
+        ? string.Create(CultureInfo.InvariantCulture, $"{finished} finished ({failed}\u00A0failed)")
+        : string.Create(CultureInfo.InvariantCulture, $"{finished} finished");
+
+    /// <summary>
+    /// A moment (Unix milliseconds) as the date and time in <paramref name="zone"/>:
+    /// <c>31 Dec 14:32</c>, on a 12-hour clock <c>31 Dec 2:32 PM</c>, with a no-break space
+    /// before AM or PM. A moment outside the calendar reads as its first or last one. Throws
+    /// <see cref="ArgumentNullException"/> for a null zone.
+    /// </summary>
+    public static string DateAndTime(long unixMs, TimeZoneInfo zone, bool is24Hour)
+    {
+        ArgumentNullException.ThrowIfNull(zone);
+        long inCalendar = Math.Clamp(unixMs, DateTimeOffset.MinValue.ToUnixTimeMilliseconds(), DateTimeOffset.MaxValue.ToUnixTimeMilliseconds());
+        DateTimeOffset local = TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeMilliseconds(inCalendar), zone);
+        return local.ToString(is24Hour ? "d MMM HH:mm" : "d MMM h:mm\u00A0tt", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// Whether a culture's short time pattern is of a 24-hour clock: <c>HH:mm</c> is,
+    /// <c>h:mm tt</c> is not. Throws <see cref="ArgumentNullException"/> for null.
+    /// </summary>
+    public static bool Is24Hour(string shortTimePattern)
+    {
+        ArgumentNullException.ThrowIfNull(shortTimePattern);
+        return shortTimePattern.Contains('H', StringComparison.Ordinal);
+    }
+
     /// <summary>The last folder of a path (<c>C:\Projects\ytaudio</c> reads "ytaudio"); the path itself when it has none; empty for null or empty.</summary>
     public static string FolderName(string? path)
     {

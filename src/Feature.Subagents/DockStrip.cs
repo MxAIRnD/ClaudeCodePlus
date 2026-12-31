@@ -45,14 +45,14 @@ public static class DockStrip
     /// The strip of <paramref name="width"/> pixels at the edge of <paramref name="area"/> that
     /// <paramref name="mode"/> names, as tall as the area. The outer edge holds: a width other
     /// than the area's moves the inner one, past the area's far edge if need be. Throws
-    /// <see cref="ArgumentOutOfRangeException"/> for <see cref="WindowMode.Float"/>, which has
-    /// no edge.
+    /// <see cref="ArgumentOutOfRangeException"/> for a mode without a screen edge: floating, or
+    /// docked to Claude's window (<see cref="ClaudeStrip"/>).
     /// </summary>
     public static Rectangle AtEdge(WindowMode mode, Rectangle area, int width) => mode switch
     {
         WindowMode.DockRight => new Rectangle(area.Right - width, area.Top, width, area.Height),
         WindowMode.DockLeft => new Rectangle(area.Left, area.Top, width, area.Height),
-        _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Only a docked window has an edge."),
+        _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Only a window docked to the screen has an edge."),
     };
 
     private static int Scale(int pixels, int toDpi, int fromDpi)

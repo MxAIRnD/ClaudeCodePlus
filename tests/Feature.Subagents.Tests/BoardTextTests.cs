@@ -1,3 +1,4 @@
+using System;
 using Xunit;
 
 namespace Feature.Subagents.Tests;
@@ -72,6 +73,50 @@ public sealed class BoardTextTests
     public void A_cost_reads_as_an_estimate_in_dollars(double usd, string expected)
     {
         Assert.Equal(expected, BoardText.Cost(usd));
+    }
+
+    [Theory]
+    [InlineData(1, 0, "1 finished")]
+    [InlineData(3, 0, "3 finished")]
+    [InlineData(3, 1, "3 finished (1\u00A0failed)")]
+    [InlineData(1200, 2, "1200 finished (2\u00A0failed)")]
+    public void The_finished_line_counts_all_and_names_the_failed_ones(int finished, int failed, string expected)
+    {
+        Assert.Equal(expected, BoardText.FinishedCount(finished, failed));
+    }
+
+    [Theory]
+    [InlineData(1_798_727_520_000, 0, true, "31 Dec 14:32")]
+    [InlineData(1_798_727_520_000, 0, false, "31 Dec 2:32\u00A0PM")]
+    [InlineData(1_798_727_520_000, 600, true, "1 Jan 00:32")]
+    [InlineData(1_798_727_520_000, 600, false, "1 Jan 12:32\u00A0AM")]
+    [InlineData(1_798_727_520_000, -330, true, "31 Dec 09:02")]
+    [InlineData(long.MinValue, 0, true, "1 Jan 00:00")]
+    [InlineData(long.MaxValue, 0, true, "31 Dec 23:59")]
+    [InlineData(long.MinValue, -60, true, "1 Jan 00:00")]
+    [InlineData(long.MaxValue, 60, true, "31 Dec 23:59")]
+    public void A_moment_reads_as_its_date_and_time_in_the_zone(long unixMs, int offsetMinutes, bool is24Hour, string expected)
+    {
+        TimeZoneInfo zone = TimeZoneInfo.CreateCustomTimeZone("test", TimeSpan.FromMinutes(offsetMinutes), "test", "test");
+
+        Assert.Equal(expected, BoardText.DateAndTime(unixMs, zone, is24Hour));
+    }
+
+    [Theory]
+    [InlineData("HH:mm", true)]
+    [InlineData("H:mm", true)]
+    [InlineData("h:mm tt", false)]
+    [InlineData("hh:mm tt", false)]
+    public void The_clock_is_told_by_the_hour_letter_of_the_pattern(string pattern, bool expected)
+    {
+        Assert.Equal(expected, BoardText.Is24Hour(pattern));
+    }
+
+    [Fact]
+    public void Null_arguments_throw()
+    {
+        Assert.Throws<ArgumentNullException>(() => BoardText.DateAndTime(0, null!, true));
+        Assert.Throws<ArgumentNullException>(() => BoardText.Is24Hour(null!));
     }
 
     [Theory]

@@ -16,7 +16,8 @@ double-click) and it opens as a new Code session in that folder, through the app
 
 - **Read-only.** It reads Claude's local session data (the desktop session store and
   `~\.claude\projects`) and never writes to it. It never changes, patches or injects into the
-  app.
+  app; the one thing it sets there is the width of the app's window, and only while the subagents
+  window is docked to it.
 - **Quick list.** A session record is read only as far as its folder and time, and what it
   yielded stays in memory while the button runs: a press reads again only the records whose
   size or write time changed. One scan runs when the button starts, so the first press is quick
@@ -111,7 +112,7 @@ running and finished, with their full titles. The app's own Background tasks pan
 session at a time and cuts long names.
 
 ```
-Subagents: 2 running, 1 finished
+Subagents: 2 running, 4 finished
 --------------------------------------------------
 Review of the delegate skill for Neon
   ● Code review of the launcher and the transport layer      [Stop]
@@ -119,9 +120,11 @@ Review of the delegate skill for Neon
     Reading launcher.ts
   ● Test suite run                                           [Stop]
     Opus 5.6 · medium · 1m 05s · 31K tokens
+  ▸ 3 finished (1 failed)
 NVIDIA App and SSD wear
+  ▾ 1 finished
   ✓ Driver history check
-    Opus 5.6 · high · 6m 40s · 120K tokens · about $0.61
+    finished 31 Dec 14:32 · Opus 5.6 · high · 6m 40s · 120K tokens · about $0.61
     The fault is fixed in 621.47
 ```
 
@@ -138,15 +141,24 @@ Two parts make it, as for the context line:
   no file. `/subagents-feed` prints the counts and the file.
 - **The window** (`src/Feature.Subagents`, part of `ClaudeCodePlus.exe --button`) reads those
   files every second and draws them: sessions with a running agent first; under each session
-  the running agents, then the finished ones, the latest on top. An agent takes two or three
-  lines: the title, wrapped and never cut; then model, effort, time, tokens and the engine's
-  cost estimate (list prices, not a bill); then what it is doing, or the first line of its
-  answer. The session's name is its title in the app, read from the desktop session store.
+  the running agents, then one line for the finished ones, which opens to show them, the latest
+  on top. An agent takes two or three lines: the title, wrapped and never cut; then model,
+  effort, time, tokens and the engine's cost estimate (list prices, not a bill), after the date
+  and time of its end once it ended; then what it is doing, or the first line of its answer. The
+  session's name is its title in the app, read from the desktop session store.
 
 What the window does:
 
 - **A click on a session's name** opens that session in the app, through the app's own link
   `claude://claude.ai/epitaxy/local_<uuid>`.
+- **Finished agents are folded** behind a line with a triangle and their count, "▸ 3 finished".
+  A click anywhere on the line opens it, another folds it again. An agent that finishes goes
+  there by itself. With a failed agent among them the line is red and says so: "3 finished
+  (1 failed)", three in all. What you opened stays open until you fold it or the program starts
+  anew.
+- **The end** of a finished agent is told with its date and time, today's too: "finished 31 Dec
+  14:32", or "failed …", "stopped …". It is this computer's local time, on the 24-hour or
+  12-hour clock set in Windows.
 - **Stop**, pressed twice ("Stop", then "Sure?"), leaves an empty file
   `~\.claude\subagents-feed\stop\<session>\<agent id>`; the session's mod finds it within two
   seconds, stops that agent through the engine's TaskStop and removes the file. A workflow's
@@ -159,10 +171,11 @@ What the window does:
   edge to resize it.
 - **Right-click** for "Clear finished" (hides the agents that have ended by then; the mod's
   files stay as they are), "Collapse" and "Hide until the next subagent starts" (the close
-  button does this one too), and for the window's mode: "Float", "Dock right", "Dock left". The
-  mode in force is marked.
+  button does this one too), for the window's mode: "Float", "Dock right", "Dock left",
+  "Dock to Claude", "Dock to Claude, left side", and for "Font size": "Small" (the system's own
+  size), "Medium", "Large", "Extra large". The mode and the size in force are marked.
 - A finished agent is shown for 24 hours. With nothing to show the window hides itself. Its
-  place, size, state and mode are kept in
+  place, size, state, mode and font size are kept in
   `%LOCALAPPDATA%\ClaudeCodePlus\subagents-window.json`.
 
 **As a sidebar.** "Dock right" or "Dock left" makes the window a strip at that edge of the
@@ -185,8 +198,39 @@ it. What differs:
   resolution or the scale, and takes its place again when Explorer restarts. With its monitor
   gone it moves to the nearest one left.
 
-The strip is a window of its own at the edge of the screen (a Windows "app bar"), not a pane
-inside the Claude app: a pane there belongs to one session and closes when another is opened.
+**Docked to Claude.** "Dock to Claude" puts the same strip at the right side of the Claude app's
+main window, "Dock to Claude, left side" at its left. It looks like a part of the app and moves
+with it: when Claude's window is moved, resized, maximized, minimized or restored, the strip goes
+along. No space of the screen is reserved, and a program that covers Claude covers the strip too.
+What differs from the strip at the screen's edge:
+
+- **Room.** With room beside Claude's window nothing changes there. Without it Claude's window
+  gives up the width that is missing, a maximized one too (it stays maximized). Nothing of Claude
+  is ever hidden under the strip. While you drag Claude's window its size is left alone; it is
+  fitted when you let go.
+- **The width comes back** on "Float", on another mode and on the button's "Exit", exactly as it
+  was, also when Claude is maximized or minimized at that moment. A window you moved meanwhile
+  gets its width back at the new place; one you resized yourself keeps your size. When the
+  button's process is killed, Claude's window stays narrow until the button runs again: the width
+  is kept in the settings file, and "Float" then gives it back.
+- **Edges.** The strip's outer edge changes its width. The grey seam between the two has two
+  parts: next to Claude it resizes Claude's window, next to the strip it changes the strip's
+  width. With Claude maximized the whole seam belongs to the strip.
+- **Which window.** The app's main window, told by its title ("Claude" or "<session> — Claude"),
+  not a session opened in a window of its own. Of several main windows it is the one used last
+  when the strip was docked, and it stays with that one.
+- **Without Claude** there is no strip: it is hidden while Claude's window is minimized, closed,
+  full-screen or on another virtual desktop, and comes back by itself, after a restart of the app
+  within a second or so. The menu is on the strip, so bring Claude's window back first to change
+  the mode.
+- **The limits.** Claude's window is not made narrower than 640 pixels (at 100% scale). With less
+  room than that, or with Claude's window partly outside the screen, the strip leaves the screen
+  with it.
+
+Docked either way, the strip is a window of its own (at the screen's edge a Windows "app bar"),
+not a pane inside the Claude app: a pane there belongs to one session and closes when another is
+opened. Nothing is loaded into the app, and none of its files are changed; of its window only the
+place and size are read, and the width is set.
 
 Install the mod like the other one, from a terminal:
 
@@ -252,7 +296,7 @@ redirects `%APPDATA%` writes into a private store, so the shortcut would not rea
 | `src/Feature.ChipButton` | the button: placement by UI Automation, the always-on-top window, its diagnostics |
 | `src/Feature.ContextBar` | the context line: footer placement and the shown session's id by UI Automation, the figures file, the layered window, its diagnostics |
 | `mods/context-bar` | the Claude Code mod that publishes each session's context figures |
-| `src/Feature.Subagents` | the subagents window: the feed files, the sessions' titles, the column and its always-on-top window, floating or docked to a screen edge, the stop requests |
+| `src/Feature.Subagents` | the subagents window: the feed files, the sessions' titles, the column and its always-on-top window, floating or docked to a screen edge or to Claude's window, the stop requests |
 | `mods/subagents-feed` | the Claude Code mod that publishes each session's subagents and serves the stop requests |
 | `src/Feature.Picker` | the list window: search, Up/Down, Enter / double-click opens |
 | `src/Feature.Catalog` | reads the project folders from Claude's local data, merged and ranked |

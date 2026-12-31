@@ -11,6 +11,9 @@ public sealed class BoardViewTests
     private const long Now = 1_798_675_200_000;
     private const long Minute = 60_000;
 
+    // Now is 31 Dec 2026 00:00 UTC, so 02:00 here, two hours ahead with no summer time.
+    private static readonly TimeZoneInfo Zone = TimeZoneInfo.CreateCustomTimeZone("test", TimeSpan.FromHours(2), "test", "test");
+
     private static AgentEntry Agent(
         string id, AgentStatus status = AgentStatus.Running, long started = Now - (5 * Minute), long? ended = null, long active = Now,
         string? model = "claude-opus-5-6", string? effort = "high", long tokens = 0, double? cost = null, string activity = "", string result = "") =>
@@ -24,7 +27,7 @@ public sealed class BoardViewTests
     private static SessionFeed FeedAt(string name, long at, params AgentEntry[] agents) =>
         new(name, "engine-" + name, null, @"C:\Projects\" + name, at, agents);
 
-    private static BoardView Build(params SessionFeed[] feeds) => BoardView.Build(feeds, _ => null, Now, 0);
+    private static BoardView Build(params SessionFeed[] feeds) => BoardView.Build(feeds, _ => null, Now, 0, Zone, true);
 
     private static BoardRow OnlyRow(AgentEntry agent) => Assert.Single(Assert.Single(Build(Feed("s", agent)).Groups).Rows);
 
@@ -127,7 +130,7 @@ public sealed class BoardViewTests
         // Its clock stands where the feed stopped.
         Assert.Equal("session not responding · Opus 5.6 · high · 2m 00s", group.Rows[0].Facts);
         Assert.True(group.Rows[0].IsAmber);
-        Assert.Equal("Opus 5.6 · high · 1m 00s", group.Rows[1].Facts);
+        Assert.Equal("finished 31 Dec 01:57 · Opus 5.6 · high · 1m 00s", group.Rows[1].Facts);
         Assert.False(group.Rows[1].IsAmber);
         Assert.Equal(0, view.Running);
         Assert.Equal(1, view.Finished);
@@ -163,9 +166,9 @@ public sealed class BoardViewTests
 
     [Theory]
     [InlineData(AgentStatus.Waiting, "waiting · Opus 5.6 · high · 1m 00s", true)]
-    [InlineData(AgentStatus.Failed, "failed · Opus 5.6 · high · 1m 00s", false)]
-    [InlineData(AgentStatus.Killed, "stopped · Opus 5.6 · high · 1m 00s", false)]
-    [InlineData(AgentStatus.Completed, "Opus 5.6 · high · 1m 00s", false)]
+    [InlineData(AgentStatus.Failed, "failed 31 Dec 01:59 · Opus 5.6 · high · 1m 00s", false)]
+    [InlineData(AgentStatus.Killed, "stopped 31 Dec 01:59 · Opus 5.6 · high · 1m 00s", false)]
+    [InlineData(AgentStatus.Completed, "finished 31 Dec 01:59 · Opus 5.6 · high · 1m 00s", false)]
     public void A_status_that_matters_leads_the_facts(AgentStatus status, string expected, bool isAmber)
     {
         BoardRow row = OnlyRow(status == AgentStatus.Waiting ? Agent("a1", status, started: Now - Minute, active: Now - (30 * Minute)) : Done("a1", Now - Minute, status));
@@ -180,6 +183,36 @@ public sealed class BoardViewTests
         BoardRow row = OnlyRow(Agent("a1", started: Now - 252_000, tokens: 84_200, cost: 0.42));
 
         Assert.Equal("Opus 5.6 \u00B7 high \u00B7 4m 12s \u00B7 84K tokens \u00B7 about $0.42", row.Facts);
+    }
+
+    [Theory]
+    [InlineData(AgentStatus.Completed, "finished 31 Dec 1:59\u00A0AM · Opus 5.6 · high · 4m 00s")]
+    [InlineData(AgentStatus.Failed, "failed 31 Dec 1:59\u00A0AM · Opus 5.6 · high · 4m 00s")]
+    [InlineData(AgentStatus.Killed, "stopped 31 Dec 1:59\u00A0AM · Opus 5.6 · high · 4m 00s")]
+    public void An_end_the_feed_does_not_know_reads_as_the_last_movement(AgentStatus status, string expected)
+    {
+        SessionFeed feed = Feed("s", Agent("a1", status, active: Now - Minute));
+
+        BoardView view = BoardView.Build(new[] { feed }, _ => null, Now, 0, Zone, false);
+
+        Assert.Equal(expected, Assert.Single(Assert.Single(view.Groups).Rows).Facts);
+    }
+
+    [Fact]
+    public void An_end_far_outside_the_calendar_is_still_shown()
+    {
+        Assert.StartsWith("finished 31 Dec 23:59 · ", OnlyRow(Done("a1", long.MaxValue)).Facts, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Without_a_zone_and_a_clock_the_computers_own_are_taken()
+    {
+        SessionFeed feed = Feed("s", Done("a1", Now - Minute));
+        bool is24Hour = BoardText.Is24Hour(System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.ShortTimePattern);
+
+        Assert.Equal(
+            BoardView.Build(new[] { feed }, _ => null, Now, 0, TimeZoneInfo.Local, is24Hour).Signature,
+            BoardView.Build(new[] { feed }, _ => null, Now, 0).Signature);
     }
 
     [Fact]

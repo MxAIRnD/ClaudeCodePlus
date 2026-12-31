@@ -22,10 +22,15 @@ namespace Feature.Subagents;
 /// agents that have ended by then. "Dock right" and "Dock left" in the menu make it a strip at
 /// that edge of the monitor it is on (<see cref="WindowMode"/>, <see cref="AppBar"/>): the same
 /// column under the count as its top line, its width set by dragging its inner edge, and its
-/// space kept free of other windows. A strip stays with nothing to show too: it neither hides
-/// nor collapses, only "Float" and the button's exit end it. Place, size, collapsed state, the
-/// clearing time and the docking are kept in <see cref="SubagentsOptions.SettingsFile"/>. It
-/// reads Claude's files and never changes the Claude app.
+/// space kept free of other windows. "Dock to Claude" makes it the same strip at the side of the
+/// Claude app's main window (<see cref="ClaudeDock"/>): it follows that window, lies under
+/// whatever covers it, is hidden while the window is minimized or gone, and makes the window
+/// narrower when there is no room beside it, for as long as it sits there. A strip stays with
+/// nothing to show too: it neither hides nor collapses, only "Float" and the button's exit end
+/// it. "Font size" in the menu sets the size of the text (<see cref="BoardFont"/>), floating and
+/// docked alike. Place, size, collapsed state, the clearing time, the docking and the font size
+/// are kept in <see cref="SubagentsOptions.SettingsFile"/>. It reads Claude's files and changes
+/// nothing in the Claude app but its window's width.
 /// </summary>
 public sealed class SubagentsForm : Form
 {
@@ -41,7 +46,12 @@ public sealed class SubagentsForm : Form
     private const int HtCaption = 2;
     private const int HtLeft = 10;
     private const int HtRight = 11;
+    private const int WmszLeft = 1;
     private const int GripWidth = 5;
+
+    // The strip's grey edge beside Claude's window. The invisible border of a window that is not
+    // maximized lies over its first 7 pixels and resizes that window; the rest is the strip's own to drag.
+    private const int SeamWidth = 13;
 
     // The docked strip's own two parts, in the column's colors: the top line and the edge to drag.
     private static readonly Color SummaryBack = Color.FromArgb(243, 241, 236);
@@ -55,12 +65,16 @@ public sealed class SubagentsForm : Form
     private readonly BoardCanvas _canvas;
     private readonly Label _summary;
     private readonly AppBar _bar = new();
+    private readonly ClaudeDock _claude;
     private readonly Timer _timer;
+    private readonly Font _systemFont;
+    private readonly int _systemDpi;
     private WindowSettings _settings;
     private bool _reading;
     private bool _isPlaced;
     private bool _isDragged;
     private Rectangle _strip;
+    private ClaudeSeat _seat;
     private int _expandedClientHeight;
     private long _dismissedAtMs;
 
@@ -73,13 +87,23 @@ public sealed class SubagentsForm : Form
         _feeds = new FeedFolder(options.FeedRoot);
         _titles = new SessionTitles(options.DesktopSessionsRoot);
         _settings = WindowSettings.Load(options.SettingsFile);
+        _claude = new ClaudeDock(_settings.ClaudeRoom);
+        _claude.Changed += () =>
+        {
+            if (IsAtClaude && !IsDisposed)
+            {
+                FollowClaude();
+            }
+        };
 
         Text = Title;
         FormBorderStyle = FormBorderStyle.SizableToolWindow;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
-        TopMost = true;
-        Font = SystemFonts.MessageBoxFont ?? Font;
+        TopMost = !IsAtClaude;
+        _systemFont = SystemFonts.MessageBoxFont ?? Font;
+        _systemDpi = DeviceDpi;
+        Font = SizedFont();
         MinimumSize = new Size(220, 0);
 
         _canvas = new BoardCanvas { Dock = DockStyle.Fill };
@@ -117,12 +141,14 @@ public sealed class SubagentsForm : Form
         get
         {
             CreateParams cp = base.CreateParams;
-            cp.ExStyle |= WsExToolWindow | WsExTopmost;
+            cp.ExStyle |= WsExToolWindow | (TopMost ? WsExTopmost : 0);
             return cp;
         }
     }
 
     private bool IsDocked => _settings.Mode != WindowMode.Float;
+
+    private bool IsAtClaude => _settings.Mode is WindowMode.DockClaudeRight or WindowMode.DockClaudeLeft;
 
     /// <summary>Starts reading the feeds; call once, on the UI thread.</summary>
     public void StartWatching() => _timer.Start();
@@ -132,7 +158,7 @@ public sealed class SubagentsForm : Form
     {
         if (IsDocked)
         {
-            if (!AnswerDocked(ref m))
+            if (!(IsAtClaude ? AnswerAtClaude(ref m) : AnswerDocked(ref m)))
             {
                 base.WndProc(ref m);
             }
@@ -154,6 +180,7 @@ public sealed class SubagentsForm : Form
     {
         // The app's exit comes here too: the strip's space is given back.
         _bar.Release();
+        LeaveClaude();
         base.OnHandleDestroyed(e);
     }
 
@@ -189,6 +216,11 @@ public sealed class SubagentsForm : Form
     {
         _isDragged = true;
         base.OnResizeBegin(e);
+        if (IsAtClaude)
+        {
+            // Dragged over Claude's window it has to be seen.
+            _claude.Seat(Handle, _seat with { Bounds = Bounds, IsInFront = true });
+        }
     }
 
     /// <inheritdoc/>
@@ -199,7 +231,7 @@ public sealed class SubagentsForm : Form
         if (IsDocked)
         {
             // The other windows make room now, once, not at every step of the drag.
-            _settings = _settings with { DockWidth = DockStrip.Kept(Width, DeviceDpi) };
+            _settings = _settings with { DockWidth = DockStrip.Kept(IsAtClaude ? Width - _seat.Tuck : Width, DeviceDpi) };
             _settings.Save(_settingsFile);
             TakeStrip();
             return;
@@ -224,6 +256,11 @@ public sealed class SubagentsForm : Form
         }
 
         base.Dispose(disposing);
+        if (disposing)
+        {
+            // After the window: its end gives Claude's window its width back (OnHandleDestroyed).
+            _claude.Dispose();
+        }
     }
 
     private static long NowMs() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -273,9 +310,14 @@ public sealed class SubagentsForm : Form
     {
         if (IsDocked)
         {
-            _canvas.SetView(view);
-            SetSummary(view.Summary);
-            if (!Visible || !_bar.IsRegistered || (Bounds != _strip && !_isDragged))
+            // A long list takes longer to lay out than a step of a drag: it waits until Claude's window is let go.
+            if (!IsAtClaude || !_claude.IsMoving)
+            {
+                _canvas.SetView(view);
+                SetSummary(view.Summary);
+            }
+
+            if (IsAtClaude || !Visible || !_bar.IsRegistered || (Bounds != _strip && !_isDragged))
             {
                 TakeStrip();
             }
@@ -323,8 +365,19 @@ public sealed class SubagentsForm : Form
             new ToolStripMenuItem("Float", null, (_, _) => SetMode(WindowMode.Float)) { Tag = WindowMode.Float },
             new ToolStripMenuItem("Dock right", null, (_, _) => SetMode(WindowMode.DockRight)) { Tag = WindowMode.DockRight },
             new ToolStripMenuItem("Dock left", null, (_, _) => SetMode(WindowMode.DockLeft)) { Tag = WindowMode.DockLeft },
+            new ToolStripMenuItem("Dock to Claude", null, (_, _) => SetMode(WindowMode.DockClaudeRight)) { Tag = WindowMode.DockClaudeRight },
+            new ToolStripMenuItem("Dock to Claude, left side", null, (_, _) => SetMode(WindowMode.DockClaudeLeft)) { Tag = WindowMode.DockClaudeLeft },
         };
         menu.Items.AddRange(modes);
+        menu.Items.Add(new ToolStripSeparator());
+        var sizes = new[]
+        {
+            new ToolStripMenuItem("Small", null, (_, _) => SetFontSize(FontSize.Small)) { Tag = FontSize.Small },
+            new ToolStripMenuItem("Medium", null, (_, _) => SetFontSize(FontSize.Medium)) { Tag = FontSize.Medium },
+            new ToolStripMenuItem("Large", null, (_, _) => SetFontSize(FontSize.Large)) { Tag = FontSize.Large },
+            new ToolStripMenuItem("Extra large", null, (_, _) => SetFontSize(FontSize.ExtraLarge)) { Tag = FontSize.ExtraLarge },
+        };
+        menu.Items.Add(new ToolStripMenuItem("Font size", null, sizes));
         menu.Opening += (_, _) =>
         {
             // A docked strip stays in place: what hides the floating window is not offered there.
@@ -334,9 +387,35 @@ public sealed class SubagentsForm : Form
             {
                 item.Checked = item.Tag is WindowMode mode && mode == _settings.Mode;
             }
+
+            foreach (ToolStripMenuItem item in sizes)
+            {
+                item.Checked = item.Tag is FontSize size && size == _settings.FontSize;
+            }
         };
         return menu;
     }
+
+    private void SetFontSize(FontSize size)
+    {
+        if (size == _settings.FontSize)
+        {
+            return;
+        }
+
+        _settings = _settings with { FontSize = size };
+        _settings.Save(_settingsFile);
+        Font = SizedFont();
+        if (IsDocked)
+        {
+            // For the top line's height; the strip gets the same place and width again.
+            TakeStrip();
+        }
+    }
+
+    private Font SizedFont() => new(
+        _systemFont.FontFamily, BoardFont.Points(_settings.FontSize, _systemFont.SizeInPoints, DeviceDpi, _systemDpi),
+        _systemFont.Style, GraphicsUnit.Point, _systemFont.GdiCharSet);
 
     private void SetMode(WindowMode mode)
     {
@@ -352,8 +431,19 @@ public sealed class SubagentsForm : Form
             _settings = _settings with { DockWidth = _settings.DockWidth ?? DockStrip.Kept(Width, DeviceDpi) };
         }
 
+        LeaveClaude();
         _settings = _settings with { Mode = mode };
         _settings.Save(_settingsFile);
+        if (IsAtClaude)
+        {
+            _bar.Release();
+        }
+
+        if (TopMost == IsAtClaude)
+        {
+            TopMost = !IsAtClaude;
+        }
+
         if (IsDocked)
         {
             TakeStrip();
@@ -366,9 +456,88 @@ public sealed class SubagentsForm : Form
         _ = TickAsync();
     }
 
-    // Becomes the strip at the edge, or asks for its place again after a change: on the monitor
-    // the floating place is on, or on the nearest one left.
+    // Becomes the strip, or asks for its place again after a change: at Claude's window, or at the
+    // edge of the monitor the floating place is on, or of the nearest one left.
     private void TakeStrip()
+    {
+        if (IsAtClaude)
+        {
+            FollowClaude();
+            return;
+        }
+
+        LayOutStrip();
+        IntPtr window = Handle;
+        int grip = LogicalToDeviceUnits(GripWidth);
+        Padding = _settings.Mode == WindowMode.DockRight ? new Padding(grip, 0, 0, 0) : new Padding(0, 0, grip, 0);
+        Rectangle monitor = DockMonitor();
+        _strip = _bar.Reserve(window, _settings.Mode, monitor, DockStrip.Width(_settings.DockWidth, DeviceDpi, monitor.Width));
+        Bounds = _strip;
+        if (!Visible)
+        {
+            Show();
+        }
+    }
+
+    // Sits down beside Claude's window wherever that is now; hidden while there is none to sit beside.
+    private void FollowClaude()
+    {
+        if (_isDragged)
+        {
+            return;
+        }
+
+        ClaudeSeat? found = _claude.Look(_settings.Mode, _settings.DockWidth);
+        KeepClaudeRoom();
+        if (found is not ClaudeSeat seat)
+        {
+            if (Visible)
+            {
+                Hide();
+            }
+
+            return;
+        }
+
+        // One step for the margins and the place: the column keeps its width when Claude's window is
+        // maximized or restored. With another width the whole list would be measured anew.
+        IntPtr window = Handle;
+        SuspendLayout();
+        LayOutStrip();
+        _seat = seat;
+        int grip = LogicalToDeviceUnits(GripWidth);
+        int seam = seat.Tuck + LogicalToDeviceUnits(SeamWidth);
+        Padding = _settings.Mode == WindowMode.DockClaudeRight ? new Padding(seam, 0, grip, 0) : new Padding(grip, 0, seam, 0);
+        _claude.Seat(window, seat);
+        ResumeLayout(true);
+        if (!Visible)
+        {
+            Show();
+            _claude.Seat(window, seat);
+        }
+    }
+
+    // Gives Claude's window its own width back and lets go of it; nothing when the strip is not there.
+    private void LeaveClaude()
+    {
+        if (IsAtClaude)
+        {
+            _claude.Leave(_settings.Mode);
+            KeepClaudeRoom();
+        }
+    }
+
+    private void KeepClaudeRoom()
+    {
+        if (_settings.ClaudeRoom != _claude.Room)
+        {
+            _settings = _settings with { ClaudeRoom = _claude.Room };
+            _settings.Save(_settingsFile);
+        }
+    }
+
+    // The looks every strip has: no frame, the count as its top line.
+    private void LayOutStrip()
     {
         _isPlaced = false;
         _dismissedAtMs = 0;
@@ -380,19 +549,9 @@ public sealed class SubagentsForm : Form
             FormBorderStyle = FormBorderStyle.None;
         }
 
-        IntPtr window = Handle;
         int pad = Math.Max(4, Font.Height / 2);
-        int grip = LogicalToDeviceUnits(GripWidth);
-        _summary.Height = Font.Height * 2;
+        _summary.Height = TextRenderer.MeasureText(Title, Font).Height * 2;
         _summary.Padding = new Padding(pad, 0, pad, 0);
-        Padding = _settings.Mode == WindowMode.DockRight ? new Padding(grip, 0, 0, 0) : new Padding(0, 0, grip, 0);
-        Rectangle monitor = DockMonitor();
-        _strip = _bar.Reserve(window, _settings.Mode, monitor, DockStrip.Width(_settings.DockWidth, DeviceDpi, monitor.Width));
-        Bounds = _strip;
-        if (!Visible)
-        {
-            Show();
-        }
     }
 
     private void TakeStripLater()
@@ -467,6 +626,41 @@ public sealed class SubagentsForm : Form
                 if (!_isDragged)
                 {
                     _bar.NoteMoved();
+                }
+
+                return false;
+            default:
+                return false;
+        }
+    }
+
+    // The messages of a strip at Claude's window; true when one is answered here and goes no further.
+    private bool AnswerAtClaude(ref Message m)
+    {
+        switch (m.Msg)
+        {
+            case WmNcHitTest:
+                // The form's own parts are its two sides: the top line and the column cover the rest.
+                int x = unchecked((short)m.LParam.ToInt64());
+                m.Result = (IntPtr)(x < Left + (Width / 2) ? HtLeft : HtRight);
+                return true;
+            case WmSizing:
+                Rectangle asked = AppBar.ReadSizing(m.LParam);
+                int width = _seat.Tuck + DockStrip.Limit(asked.Width - _seat.Tuck, DeviceDpi, Screen.FromHandle(Handle).Bounds.Width);
+                AppBar.WriteSizing(m.LParam, new Rectangle(m.WParam == (IntPtr)WmszLeft ? asked.Right - width : asked.Left, asked.Top, width, asked.Height));
+                m.Result = (IntPtr)1;
+                return true;
+            case WmActivate:
+                if ((m.WParam.ToInt64() & 0xFFFF) != 0)
+                {
+                    // Clicked: Claude's window comes up with it. After the message, when it is known whether a drag begins.
+                    BeginInvoke(() =>
+                    {
+                        if (IsAtClaude && !_isDragged && !IsDisposed)
+                        {
+                            _claude.BringUp(Handle, _seat.IsInFront);
+                        }
+                    });
                 }
 
                 return false;

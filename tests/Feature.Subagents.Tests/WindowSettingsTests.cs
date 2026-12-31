@@ -41,6 +41,9 @@ public sealed class WindowSettingsTests
     [InlineData(WindowMode.DockRight, 300)]
     [InlineData(WindowMode.DockLeft, 512)]
     [InlineData(WindowMode.DockRight, null)]
+    [InlineData(WindowMode.DockClaudeRight, 300)]
+    [InlineData(WindowMode.DockClaudeRight, null)]
+    [InlineData(WindowMode.DockClaudeLeft, 512)]
     public void The_docking_reads_back_equal_from_text_and_file(WindowMode mode, int? dockWidth)
     {
         string file = Path.Combine(TestFolder.Create(), "subagents-window.json");
@@ -69,6 +72,8 @@ public sealed class WindowSettingsTests
     [InlineData("\"\"")]
     [InlineData("\"DockRight\"")]
     [InlineData("\"DOCKLEFT\"")]
+    [InlineData("\"DockClaudeRight\"")]
+    [InlineData("\"dockClaude\"")]
     [InlineData("1")]
     [InlineData("true")]
     [InlineData("null")]
@@ -93,6 +98,104 @@ public sealed class WindowSettingsTests
         string json = $$"""{"x":-1200,"y":80,"width":420,"height":360,"isCollapsed":true,"clearedAt":1798675104425,"mode":"dockLeft","dockWidth":{{dockWidth}}}""";
 
         Assert.Equal(Full with { Mode = WindowMode.DockLeft }, WindowSettings.Parse(json));
+    }
+
+    [Theory]
+    [InlineData(WindowMode.DockClaudeRight, 1500, 1220)]
+    [InlineData(WindowMode.DockClaudeLeft, 1, 1)]
+    [InlineData(WindowMode.Float, int.MaxValue, 640)]
+    public void What_Claudes_window_gave_up_reads_back_equal_from_text_and_file(WindowMode mode, int own, int left)
+    {
+        string file = Path.Combine(TestFolder.Create(), "subagents-window.json");
+        WindowSettings kept = Full with { Mode = mode, DockWidth = 300, ClaudeRoom = new ClaudeRoom(own, left) };
+
+        Assert.Equal(kept, WindowSettings.Parse(kept.ToJson()));
+        Assert.True(kept.Save(file));
+        Assert.Equal(kept, WindowSettings.Load(file));
+    }
+
+    [Theory]
+    [InlineData("dockClaudeRight", WindowMode.DockClaudeRight)]
+    [InlineData("dockClaudeLeft", WindowMode.DockClaudeLeft)]
+    public void The_file_names_the_docking_to_Claude_and_what_its_window_gave_up(string name, WindowMode mode)
+    {
+        string json = $$"""{"x":-1200,"y":80,"width":420,"height":360,"isCollapsed":true,"clearedAt":1798675104425,"mode":"{{name}}","dockWidth":300,"claudeOwnWidth":1500,"claudeLeftWidth":1220}""";
+
+        Assert.Equal(Full with { Mode = mode, DockWidth = 300, ClaudeRoom = new ClaudeRoom(1500, 1220) }, WindowSettings.Parse(json));
+    }
+
+    [Theory]
+    [InlineData("\"claudeOwnWidth\":1500")]
+    [InlineData("\"claudeLeftWidth\":1220")]
+    [InlineData("\"claudeOwnWidth\":1500,\"claudeLeftWidth\":null")]
+    [InlineData("\"claudeOwnWidth\":0,\"claudeLeftWidth\":1220")]
+    [InlineData("\"claudeOwnWidth\":1500,\"claudeLeftWidth\":0")]
+    [InlineData("\"claudeOwnWidth\":-1500,\"claudeLeftWidth\":1220")]
+    [InlineData("\"claudeOwnWidth\":1500,\"claudeLeftWidth\":-1220")]
+    [InlineData("\"claudeOwnWidth\":\"1500\",\"claudeLeftWidth\":1220")]
+    [InlineData("\"claudeOwnWidth\":1500,\"claudeLeftWidth\":\"1220\"")]
+    [InlineData("\"claudeOwnWidth\":1500.5,\"claudeLeftWidth\":1220")]
+    public void Without_two_positive_numbers_nothing_was_given_up_and_the_rest_survives(string fields)
+    {
+        string json = $$"""{"x":-1200,"y":80,"width":420,"height":360,"isCollapsed":true,"clearedAt":1798675104425,"mode":"dockClaudeRight","dockWidth":300,{{fields}}}""";
+
+        Assert.Equal(Full with { Mode = WindowMode.DockClaudeRight, DockWidth = 300 }, WindowSettings.Parse(json));
+    }
+
+    [Fact]
+    public void A_file_written_before_docking_to_Claude_loads_with_all_it_had()
+    {
+        string file = Path.Combine(TestFolder.Create(), "subagents-window.json");
+        File.WriteAllText(file, """{"x":2054,"y":64,"width":550,"height":641,"isCollapsed":false,"clearedAt":0,"mode":"dockRight","dockWidth":484}""");
+
+        WindowSettings settings = WindowSettings.Load(file);
+
+        Assert.Null(settings.ClaudeRoom);
+        Assert.Equal(new WindowSettings(2054, 64, 550, 641, false, 0, WindowMode.DockRight, 484), settings);
+    }
+
+    [Theory]
+    [InlineData(FontSize.Small, "small")]
+    [InlineData(FontSize.Medium, "medium")]
+    [InlineData(FontSize.Large, "large")]
+    [InlineData(FontSize.ExtraLarge, "extraLarge")]
+    public void The_font_size_reads_back_equal_from_text_and_file(FontSize size, string name)
+    {
+        string file = Path.Combine(TestFolder.Create(), "subagents-window.json");
+        WindowSettings kept = Full with { Mode = WindowMode.DockLeft, DockWidth = 300, FontSize = size };
+
+        Assert.Contains($"\"fontSize\":\"{name}\"", kept.ToJson());
+        Assert.Equal(kept, WindowSettings.Parse(kept.ToJson()));
+        Assert.True(kept.Save(file));
+        Assert.Equal(kept, WindowSettings.Load(file));
+    }
+
+    [Fact]
+    public void A_file_written_before_the_font_sizes_loads_small_with_all_it_had()
+    {
+        const string json = """{"x":-1200,"y":80,"width":420,"height":360,"isCollapsed":true,"clearedAt":1798675104425,"mode":"dockRight","dockWidth":300}""";
+
+        WindowSettings settings = WindowSettings.Parse(json);
+
+        Assert.Equal(FontSize.Small, settings.FontSize);
+        Assert.Equal(Full with { Mode = WindowMode.DockRight, DockWidth = 300 }, settings);
+    }
+
+    [Theory]
+    [InlineData("\"huge\"")]
+    [InlineData("\"\"")]
+    [InlineData("\"Large\"")]
+    [InlineData("\"extralarge\"")]
+    [InlineData("2")]
+    [InlineData("true")]
+    [InlineData("null")]
+    [InlineData("[\"large\"]")]
+    [InlineData("{}")]
+    public void An_unknown_font_size_reads_as_small_and_the_rest_survives(string size)
+    {
+        string json = $$"""{"x":-1200,"y":80,"width":420,"height":360,"isCollapsed":true,"clearedAt":1798675104425,"mode":"dockLeft","dockWidth":300,"fontSize":{{size}}}""";
+
+        Assert.Equal(Full with { Mode = WindowMode.DockLeft, DockWidth = 300 }, WindowSettings.Parse(json));
     }
 
     [Fact]

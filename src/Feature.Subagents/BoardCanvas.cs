@@ -12,10 +12,13 @@ namespace Feature.Subagents;
 /// title wrapped to the width (never cut), with a vertical scroll bar when the column is taller
 /// than the window; "No subagents" when the view is empty. A session's title is a link when the session has a desktop id; a running
 /// agent the mod can stop has a "Stop" button that asks once more ("Sure?") before it reports.
+/// A session's finished agents are folded behind one line with a triangle; a click on it shows
+/// them, another folds them again (<see cref="FinishedFold"/>).
 /// </summary>
 internal sealed class BoardCanvas : ScrollableControl
 {
     private const TextFormatFlags Wrapped = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+    private const TextFormatFlags WrappedName = Wrapped | TextFormatFlags.TextBoxControl; // a word wider than the column is broken, not cut
     private const TextFormatFlags OneLine = TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
     private const TextFormatFlags Clipped = TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
     private const TextFormatFlags Centered = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
@@ -25,6 +28,7 @@ internal sealed class BoardCanvas : ScrollableControl
     private const string NothingLabel = "No subagents";
     private const int ArmedForMs = 4000;
     private const int NoteLines = 2;
+    private const int LinesBesideStop = 5;
 
     // Close to the Claude app's light theme, as the chip-row button is.
     private static readonly Color Back = Color.FromArgb(255, 255, 255);
@@ -39,12 +43,19 @@ internal sealed class BoardCanvas : ScrollableControl
     private static readonly Color Amber = Color.FromArgb(202, 138, 4);
 
     private readonly List<Piece> _pieces = new();
+    private readonly FinishedFold _fold = new();
     private BoardView _view = BoardView.Empty;
     private Font? _bold;
     private Armed? _armed;
     private Piece? _hover;
     private int _arrangedWidth = -1;
+    private int _textIndent;
     private bool _arranging;
+
+    // The sizes of the texts of the last layout and of the one before: a layout every second then
+    // measures only what is new. Measuring all of a long list takes a good part of that second.
+    private Dictionary<(string Text, bool IsBold, int Width, TextFormatFlags Flags), Size> _sizes = new();
+    private Dictionary<(string Text, bool IsBold, int Width, TextFormatFlags Flags), Size> _sizesBefore = new();
 
     public BoardCanvas()
     {
@@ -64,6 +75,7 @@ internal sealed class BoardCanvas : ScrollableControl
         Facts,
         Note,
         Stop,
+        Finished,
     }
 
     /// <summary>Raised on a click on a session's title, with the session's desktop id.</summary>
@@ -88,7 +100,7 @@ internal sealed class BoardCanvas : ScrollableControl
 
         _view = view;
         Arrange();
-        _hover = ClientRectangle.Contains(PointToClient(MousePosition)) ? PieceAt(PointToClient(MousePosition)) : null;
+        HoverAnew();
         Invalidate();
     }
 
@@ -100,6 +112,11 @@ internal sealed class BoardCanvas : ScrollableControl
         {
             Arrange();
             Invalidate();
+            if (IsHandleCreated)
+            {
+                // In the middle of a resize the new height is taken, but the scroll bar is not looked at again: once more after it.
+                BeginInvoke(() => PerformLayout());
+            }
         }
     }
 
@@ -109,6 +126,8 @@ internal sealed class BoardCanvas : ScrollableControl
         base.OnFontChanged(e);
         _bold?.Dispose();
         _bold = null;
+        _sizes.Clear();
+        _sizesBefore.Clear();
         Arrange();
         Invalidate();
     }
@@ -174,6 +193,15 @@ internal sealed class BoardCanvas : ScrollableControl
             return;
         }
 
+        if (hit.Kind == PieceKind.Finished)
+        {
+            _fold.Toggle(hit.Group.SessionName);
+            Arrange();
+            HoverAnew();
+            Invalidate();
+            return;
+        }
+
         string agentId = hit.Row!.Agent.Id;
         if (IsArmed(hit))
         {
@@ -215,13 +243,13 @@ internal sealed class BoardCanvas : ScrollableControl
             switch (piece.Kind)
             {
                 case PieceKind.SessionTitle:
-                    TextRenderer.DrawText(g, piece.Text, Bold(), r, isHover ? Accent : Ink, Wrapped);
+                    TextRenderer.DrawText(g, piece.Text, Bold(), r, isHover ? Accent : Ink, WrappedName);
                     break;
                 case PieceKind.Glyph:
                     DrawGlyph(g, r, piece.Row!);
                     break;
                 case PieceKind.Title:
-                    TextRenderer.DrawText(g, piece.Text, Font, r, piece.Row!.Agent.IsLive ? Ink : InkDone, Wrapped);
+                    TextRenderer.DrawText(g, piece.Text, Font, r, piece.Row!.Agent.IsLive ? Ink : InkDone, WrappedName);
                     break;
                 case PieceKind.Facts:
                     TextRenderer.DrawText(g, piece.Text, Font, r, piece.Row!.IsAmber ? Amber : Dim, Wrapped);
@@ -231,6 +259,9 @@ internal sealed class BoardCanvas : ScrollableControl
                     break;
                 case PieceKind.Stop:
                     DrawStop(g, r, IsArmed(piece), isHover);
+                    break;
+                case PieceKind.Finished:
+                    DrawFinished(g, r, piece, isHover);
                     break;
             }
         }
@@ -249,9 +280,9 @@ internal sealed class BoardCanvas : ScrollableControl
 
     private static long NowMs() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-    // The facts line with a no-break space inside each fact, so that a line breaks only at the " · " between facts.
-    private static string Unbroken(string facts) =>
-        string.Join(FactsSeparator, facts.Split(FactsSeparator).Select(fact => fact.Replace(' ', '\u00A0')));
+    private static string Unbroken(string text) => text.Replace(' ', '\u00A0');
+
+    private static bool HasFailed(BoardRow row) => row.Agent.Status == AgentStatus.Failed;
 
     private Font Bold() => _bold ??= new Font(Font, FontStyle.Bold);
 
@@ -262,12 +293,20 @@ internal sealed class BoardCanvas : ScrollableControl
         && armed.AgentId == piece.Row.Agent.Id
         && NowMs() <= armed.UntilMs;
 
+    // After a new layout: the pieces moved under a mouse that may not have.
+    private void HoverAnew()
+    {
+        Point mouse = PointToClient(MousePosition);
+        _hover = ClientRectangle.Contains(mouse) ? PieceAt(mouse) : null;
+        Cursor = _hover is null ? Cursors.Default : Cursors.Hand;
+    }
+
     private Piece? PieceAt(Point client)
     {
         var point = new Point(client.X - AutoScrollPosition.X, client.Y - AutoScrollPosition.Y);
         foreach (Piece piece in _pieces)
         {
-            bool isActive = piece.Kind == PieceKind.Stop
+            bool isActive = piece.Kind is PieceKind.Stop or PieceKind.Finished
                 || (piece.Kind == PieceKind.SessionTitle && SessionLink.IsHostSessionId(piece.Group.HostSessionId));
             if (isActive && piece.Bounds.Contains(point))
             {
@@ -314,53 +353,111 @@ internal sealed class BoardCanvas : ScrollableControl
         }
     }
 
+    // The size of a text wrapped to a width, from this layout or the last one when it was there.
+    private Size Measure(string text, bool isBold, int width, TextFormatFlags flags)
+    {
+        (string, bool, int, TextFormatFlags) key = (text, isBold, width, flags);
+        if (!_sizes.TryGetValue(key, out Size size))
+        {
+            if (!_sizesBefore.TryGetValue(key, out size))
+            {
+                size = TextRenderer.MeasureText(text, isBold ? Bold() : Font, new Size(width, int.MaxValue), flags);
+            }
+
+            _sizes.Add(key, size);
+        }
+
+        return size;
+    }
+
+    // The facts line with a no-break space inside each fact, so that a line breaks only at the " · " between
+    // facts. A fact that is alone wider than the width (a large font in a narrow strip) keeps its spaces: better broken than cut.
+    private string FactsFor(string facts, int width)
+    {
+        string[] parts = facts.Split(FactsSeparator);
+        string unbroken = string.Join(FactsSeparator, parts.Select(Unbroken));
+        return Measure(unbroken, false, width, Wrapped).Width <= width
+            ? unbroken
+            : string.Join(FactsSeparator, parts.Select(fact => Measure(Unbroken(fact), false, width, Wrapped).Width <= width ? Unbroken(fact) : fact));
+    }
+
+    // A line's height as drawn: at some sizes a little more than Font.Height.
+    private int LineHeight() => TextRenderer.MeasureText(SureLabel, Font).Height;
+
     private int ArrangeFor(int width)
     {
         _pieces.Clear();
-        int line = Font.Height;
+        (_sizesBefore, _sizes) = (_sizes, _sizesBefore);
+        _sizes.Clear();
+        int line = LineHeight();
         int pad = Math.Max(4, line / 2);
         int textLeft = pad + line + (pad / 2);
         int stopWidth = TextRenderer.MeasureText(SureLabel, Font, new Size(int.MaxValue, int.MaxValue), OneLine).Width + (pad * 2);
+
+        // What changes the form of a row is decided for the width beside a scroll bar, there or not. Else a list
+        // could be lower with the bar than without it, and the bar would come and go at every layout.
+        int narrowWidth = Math.Min(width, Width - SystemInformation.GetVerticalScrollBarWidthForDpi(DeviceDpi));
         int y = pad;
         foreach (BoardGroup group in _view.Groups)
         {
             int titleWidth = Math.Max(1, width - (pad * 2));
-            Size title = TextRenderer.MeasureText(group.Title, Bold(), new Size(titleWidth, int.MaxValue), Wrapped);
+            Size title = Measure(group.Title, true, titleWidth, WrappedName);
             int titleHeight = Math.Max(line, title.Height);
             _pieces.Add(new Piece(PieceKind.SessionTitle, new Rectangle(pad, y, Math.Min(Math.Max(1, title.Width), titleWidth), titleHeight), group.Title, group, null));
             y += titleHeight + (pad / 2);
-            foreach (BoardRow row in group.Rows)
+            foreach (BoardRow? row in _fold.Lines(group))
             {
+                if (row is null)
+                {
+                    // The finished agents' line: the triangle in the glyphs' column, the whole width to click on.
+                    _textIndent = textLeft - pad;
+                    string count = BoardText.FinishedCount(group.Rows.Count(r => !r.Agent.IsLive), group.Rows.Count(HasFailed));
+                    Size words = Measure(count, false, Math.Max(1, width - textLeft - pad), Wrapped);
+                    int countHeight = Math.Max(line, words.Height);
+                    _pieces.Add(new Piece(PieceKind.Finished, new Rectangle(pad, y, titleWidth, countHeight), count, group, null));
+                    y += countHeight + (pad / 2);
+                    continue;
+                }
+
                 // The stop button sits beside the title only: the lines under it have the whole width.
                 // It is a little taller than a line, half of that above and half below, so that a
                 // row with one is as high as a row without.
                 bool hasStop = row.Agent.IsLive && row.Agent.IsStoppable && !group.IsSilent;
                 int textWidth = Math.Max(1, width - textLeft - pad);
-                int nameWidth = hasStop ? Math.Max(1, textWidth - stopWidth - pad) : textWidth;
+                int narrowTextWidth = Math.Max(1, narrowWidth - textLeft - pad);
+                // With too little room left for the title (a large font in a narrow window) the button goes under the row.
+                bool isStopUnder = hasStop && narrowTextWidth - stopWidth - pad < line * LinesBesideStop;
+                int nameWidth = hasStop && !isStopUnder ? textWidth - stopWidth - pad : textWidth;
                 int stopRise = pad / 4;
-                if (hasStop)
+                if (hasStop && !isStopUnder)
                 {
                     _pieces.Add(new Piece(PieceKind.Stop, new Rectangle(width - pad - stopWidth, y - stopRise, stopWidth, line + (stopRise * 2)), StopLabel, group, row));
                 }
 
                 _pieces.Add(new Piece(PieceKind.Glyph, new Rectangle(pad, y, line, line), string.Empty, group, row));
-                Size name = TextRenderer.MeasureText(row.Agent.Title, Font, new Size(nameWidth, int.MaxValue), Wrapped);
+                Size name = Measure(row.Agent.Title, false, nameWidth, WrappedName);
                 int nameHeight = Math.Max(line, name.Height);
                 _pieces.Add(new Piece(PieceKind.Title, new Rectangle(textLeft, y, nameWidth, nameHeight), row.Agent.Title, group, row));
                 y += nameHeight;
 
-                // The facts wrap between facts, never inside one ("4m 12s", "about $0.42"), and are never cut.
-                string facts = Unbroken(row.Facts);
-                Size figures = TextRenderer.MeasureText(facts, Font, new Size(textWidth, int.MaxValue), Wrapped);
+                // The facts wrap between facts, not inside one ("4m 12s", "about $0.42"), and are never cut.
+                string facts = FactsFor(row.Facts, narrowTextWidth);
+                Size figures = Measure(facts, false, textWidth, Wrapped);
                 int factsHeight = Math.Max(line, figures.Height);
                 _pieces.Add(new Piece(PieceKind.Facts, new Rectangle(textLeft, y, textWidth, factsHeight), facts, group, row));
                 y += factsHeight;
                 if (row.Note.Length > 0)
                 {
-                    Size note = TextRenderer.MeasureText(row.Note, Font, new Size(textWidth, int.MaxValue), Wrapped);
+                    Size note = Measure(row.Note, false, textWidth, Wrapped);
                     int noteHeight = Math.Min(Math.Max(line, note.Height), line * NoteLines);
                     _pieces.Add(new Piece(PieceKind.Note, new Rectangle(textLeft, y, textWidth, noteHeight), row.Note, group, row));
                     y += noteHeight;
+                }
+
+                if (isStopUnder)
+                {
+                    _pieces.Add(new Piece(PieceKind.Stop, new Rectangle(textLeft, y + stopRise, stopWidth, line + (stopRise * 2)), StopLabel, group, row));
+                    y += line + (stopRise * 4);
                 }
 
                 y += pad / 2;
@@ -435,6 +532,25 @@ internal sealed class BoardCanvas : ScrollableControl
         }
 
         TextRenderer.DrawText(g, isArmed ? SureLabel : StopLabel, Font, r, isArmed ? Back : Ink, Centered);
+    }
+
+    // Red when a failed agent is among the finished: seen without opening the line.
+    private void DrawFinished(Graphics g, Rectangle r, Piece piece, bool isHover)
+    {
+        int line = LineHeight();
+        Color ink = isHover ? Accent : piece.Group.Rows.Any(HasFailed) ? Red : InkDone;
+        float d = line * 0.5f;
+        float x = r.Left + ((line - d) / 2f);
+        float y = r.Top + ((line - d) / 2f);
+        PointF[] triangle = _fold.IsOpen(piece.Group.SessionName)
+            ? new[] { new PointF(x, y + (d * 0.2f)), new PointF(x + d, y + (d * 0.2f)), new PointF(x + (d * 0.5f), y + (d * 0.8f)) }
+            : new[] { new PointF(x + (d * 0.2f), y), new PointF(x + (d * 0.8f), y + (d * 0.5f)), new PointF(x + (d * 0.2f), y + d) };
+        using (var fill = new SolidBrush(ink))
+        {
+            g.FillPolygon(fill, triangle);
+        }
+
+        TextRenderer.DrawText(g, piece.Text, Font, new Rectangle(r.Left + _textIndent, r.Top, Math.Max(1, r.Width - _textIndent), r.Height), ink, Wrapped);
     }
 
     private sealed record Piece(PieceKind Kind, Rectangle Bounds, string Text, BoardGroup Group, BoardRow? Row);

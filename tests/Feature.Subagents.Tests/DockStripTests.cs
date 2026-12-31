@@ -137,10 +137,13 @@ public sealed class DockStripTests
         Assert.Equal(Rectangle.FromLTRB(60, 0, 310, 1040), DockStrip.AtEdge(WindowMode.DockLeft, left, 250));
     }
 
-    [Fact]
-    public void A_floating_window_has_no_edge()
+    [Theory]
+    [InlineData(WindowMode.Float)]
+    [InlineData(WindowMode.DockClaudeRight)]
+    [InlineData(WindowMode.DockClaudeLeft)]
+    public void A_window_not_docked_to_the_screen_has_no_edge(WindowMode mode)
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => DockStrip.AtEdge(WindowMode.Float, new Rectangle(0, 0, 1920, 1080), 400));
+        Assert.Throws<ArgumentOutOfRangeException>(() => DockStrip.AtEdge(mode, new Rectangle(0, 0, 1920, 1080), 400));
     }
 
     [Theory]

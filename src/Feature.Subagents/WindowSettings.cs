@@ -18,6 +18,12 @@ public enum WindowMode
 
     /// <summary>The same at the left edge.</summary>
     DockLeft,
+
+    /// <summary>A strip at the right side of the Claude app's main window, which it follows.</summary>
+    DockClaudeRight,
+
+    /// <summary>The same at the left side.</summary>
+    DockClaudeLeft,
 }
 
 /// <summary>
@@ -30,15 +36,23 @@ public enum WindowMode
 /// <param name="Height">The floating window's height when not collapsed.</param>
 /// <param name="IsCollapsed">Whether the floating window is collapsed to its title bar.</param>
 /// <param name="ClearedAtMs">When "Clear finished" was last pressed, Unix milliseconds: agents that ended by then stay hidden. 0: never.</param>
-/// <param name="Mode">Whether the window floats or is docked, and at which edge. It docks on the monitor its floating place is on.</param>
+/// <param name="Mode">Whether the window floats or is docked, and to what. At a screen edge it is on the monitor its floating place is on.</param>
 /// <param name="DockWidth">The docked strip's width, pixels at 96 dpi (<see cref="DockStrip.Width"/>); null before it was ever docked.</param>
-public sealed record WindowSettings(int? X, int? Y, int? Width, int? Height, bool IsCollapsed, long ClearedAtMs, WindowMode Mode = WindowMode.Float, int? DockWidth = null)
+/// <param name="ClaudeRoom">What Claude's window has given up for the strip at this moment; null for nothing. Kept, so that it comes back after the program was killed too.</param>
+/// <param name="FontSize">The size of the window's text, floating and docked.</param>
+public sealed record WindowSettings(int? X, int? Y, int? Width, int? Height, bool IsCollapsed, long ClearedAtMs, WindowMode Mode = WindowMode.Float, int? DockWidth = null, ClaudeRoom? ClaudeRoom = null, FontSize FontSize = FontSize.Small)
 {
     private const string FloatName = "float";
     private const string DockRightName = "dockRight";
     private const string DockLeftName = "dockLeft";
+    private const string DockClaudeRightName = "dockClaudeRight";
+    private const string DockClaudeLeftName = "dockClaudeLeft";
+    private const string SmallName = "small";
+    private const string MediumName = "medium";
+    private const string LargeName = "large";
+    private const string ExtraLargeName = "extraLarge";
 
-    /// <summary>Nothing kept yet: no place, not collapsed, nothing cleared, floating.</summary>
+    /// <summary>Nothing kept yet: no place, not collapsed, nothing cleared, floating, small text.</summary>
     public static WindowSettings Default { get; } = new(null, null, null, null, false, 0);
 
     /// <summary>The floating window's saved place and size; null unless all four are there and the size is positive.</summary>
@@ -48,9 +62,13 @@ public sealed record WindowSettings(int? X, int? Y, int? Width, int? Height, boo
     /// <summary>
     /// Parses a settings file's text: a JSON object with optionally <c>x</c>, <c>y</c>,
     /// <c>width</c>, <c>height</c> (integers), <c>isCollapsed</c> (a boolean), <c>clearedAt</c>
-    /// (an integer), <c>mode</c> (<c>"float"</c>, <c>"dockRight"</c> or <c>"dockLeft"</c>) and
-    /// <c>dockWidth</c> (an integer). A missing or differently typed field reads as absent, an
-    /// absent or unknown mode as floating: a file written before docking loads as it was.
+    /// (an integer), <c>mode</c> (<c>"float"</c>, <c>"dockRight"</c>, <c>"dockLeft"</c>,
+    /// <c>"dockClaudeRight"</c> or <c>"dockClaudeLeft"</c>), <c>dockWidth</c> (an integer),
+    /// <c>claudeOwnWidth</c> and <c>claudeLeftWidth</c> (integers, the two of
+    /// <see cref="ClaudeRoom"/>: absent unless both are there and positive) and <c>fontSize</c>
+    /// (<c>"small"</c>, <c>"medium"</c>, <c>"large"</c> or <c>"extraLarge"</c>). A missing or
+    /// differently typed field reads as absent, an absent or unknown mode as floating, an absent
+    /// or unknown font size as small: a file written by an earlier version loads as it was.
     /// <see cref="Default"/> for anything else, malformed JSON included. Throws
     /// <see cref="ArgumentNullException"/> for null.
     /// </summary>
@@ -68,7 +86,7 @@ public sealed record WindowSettings(int? X, int? Y, int? Width, int? Height, boo
 
             bool isCollapsed = root.TryGetProperty("isCollapsed", out JsonElement collapsed) && collapsed.ValueKind == JsonValueKind.True;
             long clearedAt = root.TryGetProperty("clearedAt", out JsonElement cleared) && cleared.ValueKind == JsonValueKind.Number && cleared.TryGetInt64(out long c) ? c : 0;
-            return new WindowSettings(Integer(root, "x"), Integer(root, "y"), Integer(root, "width"), Integer(root, "height"), isCollapsed, clearedAt, ModeIn(root), Integer(root, "dockWidth"));
+            return new WindowSettings(Integer(root, "x"), Integer(root, "y"), Integer(root, "width"), Integer(root, "height"), isCollapsed, clearedAt, ModeIn(root), Integer(root, "dockWidth"), RoomIn(root), FontSizeIn(root));
         }
         catch (JsonException)
         {
@@ -79,7 +97,7 @@ public sealed record WindowSettings(int? X, int? Y, int? Width, int? Height, boo
     /// <summary>The settings as the file's text: what <see cref="Parse"/> reads back to an equal value.</summary>
     public string ToJson() => string.Create(
         CultureInfo.InvariantCulture,
-        $"{{\"x\":{Number(X)},\"y\":{Number(Y)},\"width\":{Number(Width)},\"height\":{Number(Height)},\"isCollapsed\":{(IsCollapsed ? "true" : "false")},\"clearedAt\":{ClearedAtMs},\"mode\":\"{NameOf(Mode)}\",\"dockWidth\":{Number(DockWidth)}}}");
+        $"{{\"x\":{Number(X)},\"y\":{Number(Y)},\"width\":{Number(Width)},\"height\":{Number(Height)},\"isCollapsed\":{(IsCollapsed ? "true" : "false")},\"clearedAt\":{ClearedAtMs},\"mode\":\"{NameOf(Mode)}\",\"dockWidth\":{Number(DockWidth)},\"claudeOwnWidth\":{Number(ClaudeRoom?.Own)},\"claudeLeftWidth\":{Number(ClaudeRoom?.Left)},\"fontSize\":\"{NameOf(FontSize)}\"}}");
 
     /// <summary>
     /// Reads the settings file at <paramref name="path"/>; <see cref="Default"/> when the path is
@@ -168,6 +186,8 @@ public sealed record WindowSettings(int? X, int? Y, int? Width, int? Height, boo
     {
         WindowMode.DockRight => DockRightName,
         WindowMode.DockLeft => DockLeftName,
+        WindowMode.DockClaudeRight => DockClaudeRightName,
+        WindowMode.DockClaudeLeft => DockClaudeLeftName,
         _ => FloatName,
     };
 
@@ -175,7 +195,27 @@ public sealed record WindowSettings(int? X, int? Y, int? Width, int? Height, boo
         !root.TryGetProperty("mode", out JsonElement mode) || mode.ValueKind != JsonValueKind.String ? WindowMode.Float
         : mode.ValueEquals(DockRightName) ? WindowMode.DockRight
         : mode.ValueEquals(DockLeftName) ? WindowMode.DockLeft
+        : mode.ValueEquals(DockClaudeRightName) ? WindowMode.DockClaudeRight
+        : mode.ValueEquals(DockClaudeLeftName) ? WindowMode.DockClaudeLeft
         : WindowMode.Float;
+
+    private static ClaudeRoom? RoomIn(JsonElement root) =>
+        Integer(root, "claudeOwnWidth") is int own && Integer(root, "claudeLeftWidth") is int left && own > 0 && left > 0 ? new ClaudeRoom(own, left) : null;
+
+    private static string NameOf(FontSize size) => size switch
+    {
+        FontSize.Medium => MediumName,
+        FontSize.Large => LargeName,
+        FontSize.ExtraLarge => ExtraLargeName,
+        _ => SmallName,
+    };
+
+    private static FontSize FontSizeIn(JsonElement root) =>
+        !root.TryGetProperty("fontSize", out JsonElement size) || size.ValueKind != JsonValueKind.String ? FontSize.Small
+        : size.ValueEquals(MediumName) ? FontSize.Medium
+        : size.ValueEquals(LargeName) ? FontSize.Large
+        : size.ValueEquals(ExtraLargeName) ? FontSize.ExtraLarge
+        : FontSize.Small;
 
     private static string Number(int? n) => n is int value ? value.ToString(CultureInfo.InvariantCulture) : "null";
 

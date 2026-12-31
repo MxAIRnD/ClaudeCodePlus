@@ -8,7 +8,7 @@ namespace Feature.Subagents;
 
 /// <summary>One subagent as the window draws it.</summary>
 /// <param name="Agent">The agent, as its session's feed has it.</param>
-/// <param name="Facts">The line under the title: a status word when it matters, then model, effort, time, tokens and cost, joined by " · ".</param>
+/// <param name="Facts">The line under the title: a status word when it matters (for an ended agent always, with the date and time of its end), then model, effort, time, tokens and cost, joined by " · ".</param>
 /// <param name="Note">The third line: what it is doing while it runs, the first line of its answer once it ended; empty when there is none.</param>
 /// <param name="IsAmber">Whether it wants a look: it waits, it has been quiet for <see cref="BoardView.QuietAfterMs"/>, or its session stopped answering.</param>
 public sealed record BoardRow(AgentEntry Agent, string Facts, string Note, bool IsAmber);
@@ -55,14 +55,19 @@ public sealed record BoardView(IReadOnlyList<BoardGroup> Groups, int Running, in
     /// <see cref="KeepFinishedMs"/>. An agent that ran in a session silent for longer than
     /// <see cref="KeepFinishedMs"/> is left out too. A session with nothing shown has no group,
     /// and <paramref name="titleOf"/> (the app's title of a session, or null) is asked for the
-    /// others only. Pure but for that call. Throws <see cref="ArgumentNullException"/> for a
-    /// null argument.
+    /// others only. A finished agent's end is told in <paramref name="zone"/> and on a 24-hour
+    /// or 12-hour clock; null for either takes this computer's own. Pure but for that call and
+    /// those two. Throws <see cref="ArgumentNullException"/> for another null argument.
     /// </summary>
-    public static BoardView Build(IReadOnlyList<SessionFeed> feeds, Func<SessionFeed, string?> titleOf, long nowMs, long clearedAtMs)
+    public static BoardView Build(
+        IReadOnlyList<SessionFeed> feeds, Func<SessionFeed, string?> titleOf, long nowMs, long clearedAtMs,
+        TimeZoneInfo? zone = null, bool? is24Hour = null)
     {
         ArgumentNullException.ThrowIfNull(feeds);
         ArgumentNullException.ThrowIfNull(titleOf);
 
+        TimeZoneInfo endZone = zone ?? TimeZoneInfo.Local;
+        bool isEnd24Hour = is24Hour ?? BoardText.Is24Hour(CultureInfo.CurrentCulture.DateTimeFormat.ShortTimePattern);
         var groups = new List<(BoardGroup Group, long FirstLiveStart, long LastEnd)>();
         int running = 0;
         int finished = 0;
@@ -84,8 +89,8 @@ public sealed record BoardView(IReadOnlyList<BoardGroup> Groups, int Running, in
             }
 
             var rows = new List<BoardRow>(live.Count + done.Count);
-            rows.AddRange(live.Select(a => Row(a, isSilent, isSilent ? feed.AtMs : nowMs, nowMs)));
-            rows.AddRange(done.Select(a => Row(a, false, nowMs, nowMs)));
+            rows.AddRange(live.Select(a => Row(a, isSilent, isSilent ? feed.AtMs : nowMs, nowMs, string.Empty)));
+            rows.AddRange(done.Select(a => Row(a, false, nowMs, nowMs, BoardText.DateAndTime(EndOf(a), endZone, isEnd24Hour))));
 
             string? title = titleOf(feed);
             if (string.IsNullOrWhiteSpace(title))
@@ -117,7 +122,7 @@ public sealed record BoardView(IReadOnlyList<BoardGroup> Groups, int Running, in
 
     private static long EndOf(AgentEntry agent) => agent.EndedAtMs ?? agent.ActiveAtMs;
 
-    private static BoardRow Row(AgentEntry agent, bool isSilent, long clockMs, long nowMs)
+    private static BoardRow Row(AgentEntry agent, bool isSilent, long clockMs, long nowMs, string endedAt)
     {
         bool isQuiet = agent.IsLive && !isSilent && agent.Status == AgentStatus.Running && nowMs - agent.ActiveAtMs > QuietAfterMs;
         var facts = new List<string>(6);
@@ -135,11 +140,15 @@ public sealed record BoardView(IReadOnlyList<BoardGroup> Groups, int Running, in
         }
         else if (agent.Status == AgentStatus.Failed)
         {
-            facts.Add("failed");
+            facts.Add("failed " + endedAt);
         }
         else if (agent.Status == AgentStatus.Killed)
         {
-            facts.Add("stopped");
+            facts.Add("stopped " + endedAt);
+        }
+        else if (!agent.IsLive)
+        {
+            facts.Add("finished " + endedAt);
         }
 
         string model = BoardText.ModelName(agent.Model);
