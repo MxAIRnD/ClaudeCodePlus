@@ -10,20 +10,20 @@ namespace Feature.Subagents;
 /// <param name="Agent">The agent, as its session's feed has it.</param>
 /// <param name="Facts">The line under the title: a status word when it matters (for an ended agent always, with the date and time of its end), then model, effort, time, tokens and cost, joined by " · ".</param>
 /// <param name="Note">The third line: what it is doing while it runs, the first line of its answer once it ended; empty when there is none.</param>
-/// <param name="IsAmber">Whether it wants a look: it waits, it has been quiet for <see cref="BoardView.QuietAfterMs"/>, or its session stopped answering.</param>
+/// <param name="IsAmber">Whether it wants a look: it waits, it has been quiet for <see cref="BoardView.QuietAfterMs"/> (a run of Codex for <see cref="BoardView.CodexQuietAfterMs"/>), or its session stopped answering.</param>
 public sealed record BoardRow(AgentEntry Agent, string Facts, string Note, bool IsAmber);
 
 /// <summary>One session's subagents as the window draws them.</summary>
 /// <param name="SessionName">The feed's name (<see cref="SessionFeed.Name"/>): where a stop request goes.</param>
 /// <param name="HostSessionId">The desktop app's id of the session, for the link that opens it; null when it has none.</param>
 /// <param name="Title">The session's title in the app; its folder's name when the app has none; the feed's name as the last resort.</param>
-/// <param name="IsSilent">Whether the session has agents that ran when its feed was last written, and the feed has not been written for <see cref="BoardView.SilentAfterMs"/>: the session is gone or hangs.</param>
+/// <param name="IsSilent">Whether the session has agents that ran when its feed was last written, and the feed has not been written for <see cref="BoardView.SilentAfterMs"/>: the session is gone or hangs. Runs of Codex do not count here: they are in no feed.</param>
 /// <param name="Rows">Running agents first, the longest-running on top; then finished ones, the latest on top.</param>
 public sealed record BoardGroup(string SessionName, string? HostSessionId, string Title, bool IsSilent, IReadOnlyList<BoardRow> Rows);
 
 /// <summary>Everything the subagents window draws: the sessions that have something to show, and the counts.</summary>
 /// <param name="Groups">Sessions with a running agent first, the longest-running on top; then the others, the latest finish on top.</param>
-/// <param name="Running">Agents that run or wait, in sessions that still answer.</param>
+/// <param name="Running">Agents that run or wait, in sessions that still answer, and the runs of Codex that run.</param>
 /// <param name="Finished">Agents that ended and are shown.</param>
 /// <param name="NewestStartMs">The latest start among the shown agents, Unix milliseconds; 0 with nothing shown.</param>
 public sealed record BoardView(IReadOnlyList<BoardGroup> Groups, int Running, int Finished, long NewestStartMs)
@@ -33,6 +33,9 @@ public sealed record BoardView(IReadOnlyList<BoardGroup> Groups, int Running, in
 
     /// <summary>A running agent whose figures did not move for this long is marked quiet.</summary>
     public const long QuietAfterMs = 180_000;
+
+    /// <summary>The same for a run of Codex: it thinks for minutes without a word, over three of them in every second run.</summary>
+    public const long CodexQuietAfterMs = 600_000;
 
     /// <summary>A finished agent is shown for this long after its end.</summary>
     public const long KeepFinishedMs = 24L * 60 * 60 * 1000;
@@ -53,7 +56,8 @@ public sealed record BoardView(IReadOnlyList<BoardGroup> Groups, int Running, in
     /// milliseconds). Shown: every agent that runs or waits, and every finished one that ended
     /// after <paramref name="clearedAtMs"/> ("Clear finished") and within
     /// <see cref="KeepFinishedMs"/>. An agent that ran in a session silent for longer than
-    /// <see cref="KeepFinishedMs"/> is left out too. A session with nothing shown has no group,
+    /// <see cref="KeepFinishedMs"/> is left out too. A run of Codex (<see cref="AgentEntry.IsCodex"/>)
+    /// is shown as it is told, whether its session's feed is silent or not. A session with nothing shown has no group,
     /// and <paramref name="titleOf"/> (the app's title of a session, or null) is asked for the
     /// others only. A finished agent's end is told in <paramref name="zone"/> and on a 24-hour
     /// or 12-hour clock; null for either takes this computer's own. Pure but for that call and
@@ -75,10 +79,11 @@ public sealed record BoardView(IReadOnlyList<BoardGroup> Groups, int Running, in
         foreach (SessionFeed feed in feeds)
         {
             long silentFor = nowMs - feed.AtMs;
-            bool isSilent = silentFor > SilentAfterMs && feed.Agents.Any(a => a.IsLive);
-            List<AgentEntry> live = isSilent && silentFor > KeepFinishedMs
-                ? new List<AgentEntry>()
-                : feed.Agents.Where(a => a.IsLive).OrderBy(a => a.StartedAtMs).ToList();
+            bool isSilent = silentFor > SilentAfterMs && feed.Agents.Any(a => a.IsLive && !a.IsCodex);
+            List<AgentEntry> live = feed.Agents
+                .Where(a => a.IsLive && (a.IsCodex || !isSilent || silentFor <= KeepFinishedMs))
+                .OrderBy(a => a.StartedAtMs)
+                .ToList();
             List<AgentEntry> done = feed.Agents
                 .Where(a => !a.IsLive && EndOf(a) > clearedAtMs && nowMs - EndOf(a) <= KeepFinishedMs)
                 .OrderByDescending(EndOf)
@@ -89,7 +94,7 @@ public sealed record BoardView(IReadOnlyList<BoardGroup> Groups, int Running, in
             }
 
             var rows = new List<BoardRow>(live.Count + done.Count);
-            rows.AddRange(live.Select(a => Row(a, isSilent, isSilent ? feed.AtMs : nowMs, nowMs, string.Empty)));
+            rows.AddRange(live.Select(a => Row(a, isSilent && !a.IsCodex, isSilent && !a.IsCodex ? feed.AtMs : nowMs, nowMs, string.Empty)));
             rows.AddRange(done.Select(a => Row(a, false, nowMs, nowMs, BoardText.DateAndTime(EndOf(a), endZone, isEnd24Hour))));
 
             string? title = titleOf(feed);
@@ -107,7 +112,7 @@ public sealed record BoardView(IReadOnlyList<BoardGroup> Groups, int Running, in
                 new BoardGroup(feed.Name, feed.HostSessionId, title, isSilent, rows),
                 live.Count > 0 ? live[0].StartedAtMs : long.MaxValue,
                 done.Count > 0 ? EndOf(done[0]) : 0));
-            running += isSilent ? 0 : live.Count;
+            running += live.Count(a => a.IsCodex || !isSilent);
             finished += done.Count;
             newestStart = Math.Max(newestStart, rows.Max(r => r.Agent.StartedAtMs));
         }
@@ -124,7 +129,8 @@ public sealed record BoardView(IReadOnlyList<BoardGroup> Groups, int Running, in
 
     private static BoardRow Row(AgentEntry agent, bool isSilent, long clockMs, long nowMs, string endedAt)
     {
-        bool isQuiet = agent.IsLive && !isSilent && agent.Status == AgentStatus.Running && nowMs - agent.ActiveAtMs > QuietAfterMs;
+        bool isQuiet = agent.IsLive && !isSilent && agent.Status == AgentStatus.Running
+            && nowMs - agent.ActiveAtMs > (agent.IsCodex ? CodexQuietAfterMs : QuietAfterMs);
         var facts = new List<string>(6);
         if (agent.IsLive && isSilent)
         {

@@ -5,12 +5,14 @@ using System.IO;
 using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using Feature.CodexRuns;
 
 namespace Feature.Subagents;
 
 /// <summary>
 /// The subagents window: every session's running and finished subagents in one column, read from
-/// the files the subagents-feed mod writes (<see cref="SubagentsOptions.FeedRoot"/>). A small
+/// the files the subagents-feed mod writes (<see cref="SubagentsOptions.FeedRoot"/>), and the
+/// runs of Codex those sessions started among them (<see cref="ICodexRuns"/>). A small
 /// always-on-top tool window with no taskbar button, moved by its title bar and resized by its
 /// edges; it never takes the focus when it appears. Its title is the count ("Subagents: 2
 /// running, 5 finished"); a double-click on the title bar collapses it to that line and expands
@@ -62,6 +64,8 @@ public sealed class SubagentsForm : Form
     private readonly string? _settingsFile;
     private readonly FeedFolder _feeds;
     private readonly SessionTitles _titles;
+    private readonly SessionHosts _hosts;
+    private readonly ICodexRuns? _codexRuns;
     private readonly BoardCanvas _canvas;
     private readonly Label _summary;
     private readonly AppBar _bar = new();
@@ -78,14 +82,19 @@ public sealed class SubagentsForm : Form
     private int _expandedClientHeight;
     private long _dismissedAtMs;
 
-    /// <summary>Creates the window, hidden and not yet watching. Throws <see cref="ArgumentNullException"/> for null.</summary>
-    public SubagentsForm(SubagentsOptions options)
+    /// <summary>
+    /// Creates the window, hidden and not yet watching. Without <paramref name="codexRuns"/> it
+    /// shows the subagents only. Throws <see cref="ArgumentNullException"/> for null options.
+    /// </summary>
+    public SubagentsForm(SubagentsOptions options, ICodexRuns? codexRuns = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         _feedRoot = options.FeedRoot;
         _settingsFile = options.SettingsFile;
         _feeds = new FeedFolder(options.FeedRoot);
         _titles = new SessionTitles(options.DesktopSessionsRoot);
+        _hosts = new SessionHosts(options.DesktopSessionsRoot);
+        _codexRuns = codexRuns;
         _settings = WindowSettings.Load(options.SettingsFile);
         _claude = new ClaudeDock(_settings.ClaudeRoom);
         _claude.Changed += () =>
@@ -298,11 +307,16 @@ public sealed class SubagentsForm : Form
         }
     }
 
-    // Runs off the UI thread, one call at a time: the feeds, then the titles of the sessions shown.
+    // Runs off the UI thread, one call at a time: the feeds, the runs of Codex, then the titles of the sessions shown.
     private BoardView ReadView(long clearedAtMs)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
         IReadOnlyList<SessionFeed> feeds = _feeds.Read(now.UtcDateTime);
+        if (_codexRuns is not null)
+        {
+            feeds = CodexAgents.AddTo(feeds, _codexRuns.Read(now.UtcDateTime), id => _hosts.HostOf(id, now.UtcDateTime));
+        }
+
         return BoardView.Build(feeds, feed => _titles.TitleOf(feed.HostSessionId, now.UtcDateTime), now.ToUnixTimeMilliseconds(), clearedAtMs);
     }
 

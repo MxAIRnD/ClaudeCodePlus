@@ -29,6 +29,17 @@ public sealed class BoardTextTests
     }
 
     [Theory]
+    [InlineData("gpt-6.3-astra", "GPT-6.3 Astra")]
+    [InlineData("gpt-5.5", "GPT-5.5")]
+    [InlineData("gpt-5", "GPT-5")]
+    [InlineData("gpt-5-mini", "GPT-5 Mini")]
+    [InlineData("gpt-5.5-codex-max", "GPT-5.5 Codex Max")]
+    public void An_OpenAI_model_id_keeps_its_order(string id, string expected)
+    {
+        Assert.Equal(expected, BoardText.ModelName(id));
+    }
+
+    [Theory]
     [InlineData(-5_000, "0s")]
     [InlineData(0, "0s")]
     [InlineData(999, "0s")]

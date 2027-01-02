@@ -8,13 +8,16 @@ namespace Feature.Subagents;
 /// <summary>The words and figures of the subagents window, as it shows them.</summary>
 public static class BoardText
 {
+    private const string GptPrefix = "gpt-";
+
     /// <summary>
     /// A model id as a name: <c>claude-opus-5-6</c> reads "Opus 5.6",
     /// <c>claude-haiku-5-5-20261001[1m]</c> "Haiku 5.5", <c>us.anthropic.claude-sonnet-5-6</c>
     /// "Sonnet 5.6", and the older order <c>claude-3-5-sonnet-20241022</c> "Sonnet 3.5". What
     /// follows the last <c>claude-</c> is taken, a bracketed suffix dropped; the first part that
     /// is not a number is the family, the parts that are one or two digits are the version. An
-    /// id without a family part reads as itself; null or empty as empty.
+    /// id without a family part reads as itself; null or empty as empty. OpenAI's order is kept:
+    /// <c>gpt-6.3-astra</c> reads "GPT-6.3 Astra", <c>gpt-5.5</c> "GPT-5.5".
     /// </summary>
     public static string ModelName(string? id)
     {
@@ -28,6 +31,12 @@ public static class BoardText
         if (bracket >= 0)
         {
             text = text[..bracket];
+        }
+
+        if (text.StartsWith(GptPrefix, StringComparison.OrdinalIgnoreCase) && text.Length > GptPrefix.Length)
+        {
+            string[] words = text[GptPrefix.Length..].Split('-', StringSplitOptions.RemoveEmptyEntries);
+            return "GPT-" + string.Join(' ', words.Select(w => char.ToUpperInvariant(w[0]) + w[1..]));
         }
 
         int at = text.LastIndexOf("claude-", StringComparison.OrdinalIgnoreCase);

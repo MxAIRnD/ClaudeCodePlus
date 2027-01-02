@@ -22,6 +22,10 @@ public sealed class BoardViewTests
     private static AgentEntry Done(string id, long ended, AgentStatus status = AgentStatus.Completed) =>
         Agent(id, status, started: ended - Minute, ended: ended, active: ended);
 
+    private static AgentEntry Codex(
+        string id, AgentStatus status = AgentStatus.Running, long started = Now - (5 * Minute), long? ended = null, long active = Now) =>
+        new(id, "Title of " + id, CodexAgents.AgentType, false, "gpt-6.3-astra", "xhigh", status, started, ended, active, 0, null, string.Empty, string.Empty) { IsCodex = true };
+
     private static SessionFeed Feed(string name, params AgentEntry[] agents) => FeedAt(name, Now, agents);
 
     private static SessionFeed FeedAt(string name, long at, params AgentEntry[] agents) =>
@@ -162,6 +166,101 @@ public sealed class BoardViewTests
         Assert.True(quiet.IsAmber);
         Assert.Equal("Opus 5.6 · high · 6m 00s", moving.Facts);
         Assert.False(moving.IsAmber);
+    }
+
+    [Fact]
+    public void A_run_of_Codex_reads_as_quiet_only_after_ten_minutes()
+    {
+        BoardRow thinking = OnlyRow(Codex("c1", started: Now - (12 * Minute), active: Now - BoardView.CodexQuietAfterMs));
+        BoardRow quiet = OnlyRow(Codex("c1", started: Now - (12 * Minute), active: Now - BoardView.CodexQuietAfterMs - 1));
+        BoardRow subagent = OnlyRow(Agent("a1", started: Now - (12 * Minute), active: Now - BoardView.QuietAfterMs - 1));
+
+        Assert.Equal(10 * Minute, BoardView.CodexQuietAfterMs);
+        Assert.Equal("GPT-6.3 Astra · xhigh · 12m 00s", thinking.Facts);
+        Assert.False(thinking.IsAmber);
+        Assert.Equal("quiet 10m 00s · GPT-6.3 Astra · xhigh · 12m 00s", quiet.Facts);
+        Assert.True(quiet.IsAmber);
+        Assert.Equal("quiet 3m 00s · Opus 5.6 · high · 12m 00s", subagent.Facts);
+        Assert.True(subagent.IsAmber);
+    }
+
+    [Theory]
+    [InlineData(Now - (30 * Minute))]
+    [InlineData(Now - BoardView.KeepFinishedMs - Minute)]
+    [InlineData(0)]
+    public void A_run_of_Codex_in_a_session_whose_feed_is_old_is_running_and_the_session_is_not_silent(long at)
+    {
+        BoardView view = Build(FeedAt("s", at, Codex("c1"), Done("a1", Now - (40 * Minute))));
+
+        BoardGroup group = Assert.Single(view.Groups);
+        Assert.False(group.IsSilent);
+        Assert.Equal(new[] { "c1", "a1" }, Ids(group));
+        Assert.Equal("GPT-6.3 Astra · xhigh · 5m 00s", group.Rows[0].Facts);
+        Assert.False(group.Rows[0].IsAmber);
+        Assert.Equal(1, view.Running);
+        Assert.Equal(1, view.Finished);
+    }
+
+    [Fact]
+    public void A_silent_sessions_subagent_does_not_make_its_run_of_Codex_silent()
+    {
+        long at = Now - (2 * Minute);
+        BoardView view = Build(FeedAt("s", at, Agent("a1", started: at - Minute, active: at), Codex("c1")));
+
+        BoardGroup group = Assert.Single(view.Groups);
+        Assert.True(group.IsSilent);
+        BoardRow run = Assert.Single(group.Rows, r => r.Agent.Id == "c1");
+        BoardRow subagent = Assert.Single(group.Rows, r => r.Agent.Id == "a1");
+        Assert.Equal("GPT-6.3 Astra · xhigh · 5m 00s", run.Facts);
+        Assert.False(run.IsAmber);
+        Assert.StartsWith("session not responding · ", subagent.Facts, StringComparison.Ordinal);
+        Assert.True(subagent.IsAmber);
+        Assert.Equal(1, view.Running);
+    }
+
+    [Fact]
+    public void A_run_of_Codex_stays_when_the_subagents_of_its_long_silent_session_are_left_out()
+    {
+        long at = Now - BoardView.KeepFinishedMs - 1;
+        BoardView view = Build(FeedAt("s", at, Agent("a1", started: at - Minute, active: at), Codex("c1")));
+
+        Assert.Equal(new[] { "c1" }, Ids(Assert.Single(view.Groups)));
+        Assert.Equal(1, view.Running);
+        Assert.Equal(Now - (5 * Minute), view.NewestStartMs);
+    }
+
+    [Fact]
+    public void A_finished_run_of_Codex_is_shown_for_a_day_and_until_it_is_cleared()
+    {
+        static AgentEntry Ended(string id, long ended, AgentStatus status) => Codex(id, status, ended - Minute, ended, ended);
+        SessionFeed feed = FeedAt(
+            "s",
+            0,
+            Ended("just-kept", Now - BoardView.KeepFinishedMs, AgentStatus.Completed),
+            Ended("too-old", Now - BoardView.KeepFinishedMs - 1, AgentStatus.Completed),
+            Ended("recent", Now - Minute, AgentStatus.Failed),
+            Codex("running"));
+
+        BoardView view = Build(feed);
+        BoardView cleared = BoardView.Build(new[] { feed }, _ => null, Now, Now, Zone, true);
+
+        Assert.Equal(new[] { "running", "recent", "just-kept" }, Ids(Assert.Single(view.Groups)));
+        Assert.Equal("failed 31 Dec 01:59 · GPT-6.3 Astra · xhigh · 1m 00s", view.Groups[0].Rows[1].Facts);
+        Assert.False(view.Groups[0].Rows[1].IsAmber);
+        Assert.Equal(1, view.Running);
+        Assert.Equal(2, view.Finished);
+        Assert.Equal(new[] { "running" }, Ids(Assert.Single(cleared.Groups)));
+    }
+
+    [Fact]
+    public void A_session_with_a_running_run_of_Codex_comes_before_the_finished_ones()
+    {
+        BoardView view = Build(
+            Feed("done", Done("a1", Now - Minute)),
+            FeedAt("codex", Now - (30 * Minute), Codex("c1")),
+            Feed("live", Agent("a2", started: Now - (2 * Minute))));
+
+        Assert.Equal(new[] { "codex", "live", "done" }, view.Groups.Select(g => g.SessionName));
     }
 
     [Theory]

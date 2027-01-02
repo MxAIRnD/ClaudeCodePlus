@@ -15,7 +15,8 @@ public sealed class SubagentsOptions
     /// <summary>
     /// The desktop app's session store, normally <c>%APPDATA%\Claude\claude-code-sessions</c>:
     /// the window reads each shown session's <c>title</c> from its <c>local_&lt;uuid&gt;.json</c>
-    /// record there. Null: a session is named by its folder.
+    /// record there, and finds the session of a Codex run by the <c>cliSessionId</c>
+    /// (<see cref="SessionHosts"/>). Null: a session is named by its folder.
     /// </summary>
     public string? DesktopSessionsRoot { get; init; }
 

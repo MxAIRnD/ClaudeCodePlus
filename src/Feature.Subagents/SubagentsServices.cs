@@ -8,8 +8,10 @@ public static class SubagentsServices
 {
     /// <summary>
     /// Registers <paramref name="options"/> as a singleton and <see cref="SubagentsForm"/> as
-    /// transient (one window per resolve). Throws <see cref="ArgumentNullException"/> for a null
-    /// argument. Returns <paramref name="services"/> itself, for chaining.
+    /// transient (one window per resolve). The window shows the runs of Codex too when
+    /// <see cref="Feature.CodexRuns.ICodexRuns"/> is registered. Throws
+    /// <see cref="ArgumentNullException"/> for a null argument. Returns <paramref name="services"/>
+    /// itself, for chaining.
     /// </summary>
     public static IServiceCollection AddSubagents(this IServiceCollection services, SubagentsOptions options)
     {

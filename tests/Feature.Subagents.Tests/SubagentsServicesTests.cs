@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.IO;
+using Feature.CodexRuns;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -26,6 +27,20 @@ public sealed class SubagentsServicesTests
         Assert.False(first.Visible);
         Assert.True(first.TopMost);
         Assert.False(first.ShowInTaskbar);
+    }
+
+    [Fact]
+    public void The_window_resolves_with_the_runs_of_Codex_registered_too()
+    {
+        using ServiceProvider provider = new ServiceCollection()
+            .AddCodexRuns(new CodexRunsOptions())
+            .AddSubagents(new SubagentsOptions { FeedRoot = null, DesktopSessionsRoot = null, SettingsFile = null })
+            .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+
+        using SubagentsForm window = provider.GetRequiredService<SubagentsForm>();
+
+        Assert.False(window.Visible);
+        Assert.False(window.IsHandleCreated);
     }
 
     [Theory]

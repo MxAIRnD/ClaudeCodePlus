@@ -21,7 +21,7 @@ public enum AgentStatus
     Killed,
 }
 
-/// <summary>One subagent of a session, as the subagents-feed mod publishes it.</summary>
+/// <summary>One subagent of a session, as the subagents-feed mod publishes it, or one run of Codex (<see cref="CodexAgents"/>).</summary>
 /// <param name="Id">The engine's id of the agent; the name of a stop request (<see cref="StopRequest"/>).</param>
 /// <param name="Title">The task's title: the Agent call's description up to its first <c> | </c>.</param>
 /// <param name="Type">The agent type (<c>opus56-high</c>, <c>Explore</c>, ...); <c>workflow</c> for a workflow script's agent.</param>
@@ -42,6 +42,12 @@ public sealed record AgentEntry(
 {
     /// <summary>Whether it has not ended: <see cref="AgentStatus.Running"/> or <see cref="AgentStatus.Waiting"/>.</summary>
     public bool IsLive => Status is AgentStatus.Running or AgentStatus.Waiting;
+
+    /// <summary>
+    /// Whether it is a run of Codex: no feed tells of it, its state comes from Codex's own files,
+    /// so a feed that is not written any more says nothing about it. False for a feed's agent.
+    /// </summary>
+    public bool IsCodex { get; init; }
 }
 
 /// <summary>

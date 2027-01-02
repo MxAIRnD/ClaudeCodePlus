@@ -15,9 +15,9 @@ double-click) and it opens as a new Code session in that folder, through the app
 ![The project list it opens: "Claude Code Plus — 63 projects", most recent first, with each project's last use, path and source](docs/project-list.png)
 
 - **Read-only.** It reads Claude's local session data (the desktop session store and
-  `~\.claude\projects`) and never writes to it. It never changes, patches or injects into the
-  app; the one thing it sets there is the width of the app's window, and only while the subagents
-  window is docked to it.
+  `~\.claude\projects`), and Codex's for the subagents window, and never writes to either. It never
+  changes, patches or injects into the app; the one thing it sets there is the width of the app's
+  window, and only while the subagents window is docked to it.
 - **Quick list.** A session record is read only as far as its folder and time, and what it
   yielded stays in memory while the button runs: a press reads again only the records whose
   size or write time changed. One scan runs when the button starts, so the first press is quick
@@ -108,13 +108,16 @@ titles, and ids cut short).
 
 ## The subagents window
 A small always-on-top window that lists the subagents of **every** session in one column,
-running and finished, with their full titles. The app's own Background tasks pane shows one
-session at a time and cuts long names.
+running and finished, with their full titles, and the runs of Codex among them. The app's own
+Background tasks pane shows one session at a time and cuts long names.
 
 ```
-Subagents: 2 running, 4 finished
+Subagents: 3 running, 4 finished
 --------------------------------------------------
 Review of the delegate skill for Neon
+  ● Recheck install script
+    GPT-6.3 Astra · max · 28m 45s · 265K tokens
+    Command completed: powershell.exe
   ● Code review of the launcher and the transport layer      [Stop]
     Opus 5.6 · high · 4m 12s · 84K tokens · about $0.42
     Reading launcher.ts
@@ -147,6 +150,26 @@ Two parts make it, as for the context line:
   and time of its end once it ended; then what it is doing, or the first line of its answer. The
   session's name is its title in the app, read from the desktop session store.
 
+**Runs of Codex.** A task handed to Codex with the Codex plugin (`/codex:delegate`) is a plain shell
+command to the engine, so the mod does not see it. The window reads the files such a run leaves
+(`src/Feature.CodexRuns`) and shows it under the session that started it, also when that session
+never ran a subagent. Nothing has to be installed for it. In a project where Codex did nothing for a
+day, a new run may show up to five seconds late. All of it is read-only:
+
+- The plugin's own records, `~\.claude\plugins\data\codex-openai-codex\state\<project>\state.json`,
+  tell which runs there are, in which session, and how they ended; each run's log tells what it did
+  last. A record says "running" for ever when its process was killed, so the process is looked at
+  too: without it the run is shown as stopped at its last sign of life. Where the plugin's
+  session-end hook is on, it removes the records of a closed session, and its runs leave the window.
+- Title, model and effort are in no record of the plugin. They come from a log of launches,
+  `~\.claude\logs\codex-companion-audit.jsonl`, one JSON line per launch with its time, folder and
+  command line, which a wrapper around the plugin's script has to write (the plugin does not). The
+  title is the name of the prompt file. A run without such a line is called "Codex Task", with
+  "Codex" in the model's place.
+- The tokens are those of its latest request, from Codex's own file of the conversation under
+  `~\.codex\sessions`. Codex packs these files after a week or so; a packed one is not read, and
+  then the row has no tokens.
+
 What the window does:
 
 - **A click on a session's name** opens that session in the app, through the app's own link
@@ -162,9 +185,10 @@ What the window does:
 - **Stop**, pressed twice ("Stop", then "Sure?"), leaves an empty file
   `~\.claude\subagents-feed\stop\<session>\<agent id>`; the session's mod finds it within two
   seconds, stops that agent through the engine's TaskStop and removes the file. A workflow's
-  agents have no Stop.
+  agents and the runs of Codex have no Stop.
 - **Amber** marks an agent that wants a look: it waits (for a permission or an answer), its
-  figures have not moved for three minutes ("quiet 4m 12s"), or its session's file has not been
+  figures have not moved for three minutes ("quiet 4m 12s"; ten minutes for a run of Codex, which
+  often thinks for longer than three without a word), or its session's file has not been
   written for a minute while it ran ("session not responding": the session is gone or hangs).
 - **The title bar** is the summary ("Subagents: 2 running, 5 finished"); a double-click on it
   collapses the window to that line and expands it again. Drag it to move the window, drag an
@@ -296,7 +320,8 @@ redirects `%APPDATA%` writes into a private store, so the shortcut would not rea
 | `src/Feature.ChipButton` | the button: placement by UI Automation, the always-on-top window, its diagnostics |
 | `src/Feature.ContextBar` | the context line: footer placement and the shown session's id by UI Automation, the figures file, the layered window, its diagnostics |
 | `mods/context-bar` | the Claude Code mod that publishes each session's context figures |
-| `src/Feature.Subagents` | the subagents window: the feed files, the sessions' titles, the column and its always-on-top window, floating or docked to a screen edge or to Claude's window, the stop requests |
+| `src/Feature.CodexRuns` | the runs of Codex started from Claude Code, read from the Codex plugin's records, the launch log and Codex's own files |
+| `src/Feature.Subagents` | the subagents window: the feed files, the Codex runs among them, the sessions' titles, the column and its always-on-top window, floating or docked to a screen edge or to Claude's window, the stop requests |
 | `mods/subagents-feed` | the Claude Code mod that publishes each session's subagents and serves the stop requests |
 | `src/Feature.Picker` | the list window: search, Up/Down, Enter / double-click opens |
 | `src/Feature.Catalog` | reads the project folders from Claude's local data, merged and ranked |
