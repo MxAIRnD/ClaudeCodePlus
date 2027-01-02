@@ -20,6 +20,7 @@ public class DependencyRulesTests
     {
         "Feature.Catalog",
         "Feature.ChipButton",
+        "Feature.CodexRuns",
         "Feature.ContextBar",
         "Feature.DeepLink",
         "Feature.Picker",
@@ -33,11 +34,12 @@ public class DependencyRulesTests
     {
         ["Feature.Catalog"] = Array.Empty<string>(),
         ["Feature.ChipButton"] = Array.Empty<string>(),
+        ["Feature.CodexRuns"] = Array.Empty<string>(),
         ["Feature.ContextBar"] = Array.Empty<string>(),
         ["Feature.DeepLink"] = Array.Empty<string>(),
         ["Feature.Picker"] = new[] { "Feature.Catalog", "Feature.DeepLink" },
-        ["Feature.Subagents"] = Array.Empty<string>(),
-        ["Core.Infrastructure"] = new[] { "Feature.Catalog", "Feature.ChipButton", "Feature.ContextBar", "Feature.DeepLink", "Feature.Picker", "Feature.Subagents" },
+        ["Feature.Subagents"] = new[] { "Feature.CodexRuns" },
+        ["Core.Infrastructure"] = new[] { "Feature.Catalog", "Feature.ChipButton", "Feature.CodexRuns", "Feature.ContextBar", "Feature.DeepLink", "Feature.Picker", "Feature.Subagents" },
     };
 
     [Fact]
